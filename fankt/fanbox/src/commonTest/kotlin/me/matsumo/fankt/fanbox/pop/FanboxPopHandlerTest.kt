@@ -1,0 +1,341 @@
+package me.matsumo.fankt.fanbox.pop
+
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
+import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import me.matsumo.fankt.fanbox.FANBOX_CSRF_HEADER
+import me.matsumo.fankt.fanbox.FanboxException
+import me.matsumo.fankt.fanbox.buildFanboxExecutorHttpClient
+import me.matsumo.fankt.fanbox.endpoint.FanboxEndpointIds
+import me.matsumo.fankt.fanbox.endpoint.FanboxHttpMethod
+import me.matsumo.fankt.fanbox.endpoint.RequestDescriptor
+import me.matsumo.fankt.fanbox.transport.ktor.KtorFanboxRequestExecutor
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * API が PoP を求めて返した 403 に対し、FANBOX の Web 版と同じ手順で鍵の登録か署名の検証を行い、元のリクエストを再送することを確かめる。
+ *
+ * 手順や本文が Web 版とずれると、FANBOX は拒否し、利用者は支援中の投稿を開けないままになる。
+ */
+class FanboxPopHandlerTest {
+
+    private val postInfo = RequestDescriptor(
+        endpointId = FanboxEndpointIds.postInfo,
+        path = "post.info",
+        method = FanboxHttpMethod.GET,
+    )
+
+    @Test
+    fun keyRegistrationRequiredRegistersNewKeyAndRetries() = runBlocking {
+        val server = FakePopServer(firstPostInfoError = "pop_key_registration_required")
+        val keyStore = FakeKeyStore()
+        val attempts = mutableListOf<FanboxPopAttempt>()
+
+        val response = server.execute(keyStore, attempts)
+
+        assertEquals("ok", response)
+        assertEquals(listOf("post.info", "pop.createChallenge", "pop.registerKey", "post.info"), server.paths)
+        val body = server.jsonBodyOf("pop.registerKey")
+        val publicKey = body["publicKey"]!!.jsonObject
+        assertEquals("P-256", publicKey["crv"]!!.jsonPrimitive.content)
+        assertEquals("EC", publicKey["kty"]!!.jsonPrimitive.content)
+        assertEquals(FANBOX_POP_RETURN_TO, body["returnTo"]!!.jsonPrimitive.content)
+        assertEquals(1, keyStore.createCount)
+
+        val attempt = attempts.single()
+        assertEquals(FanboxPopKeyState.CREATED, attempt.keyState)
+        assertTrue(attempt.isAccepted)
+        assertEquals(200, attempt.retryStatusCode)
+    }
+
+    @Test
+    fun signatureRequiredWithStoredKeyVerifiesWithoutPublicKey() = runBlocking {
+        val server = FakePopServer(firstPostInfoError = "pop_signature_required")
+        val keyStore = FakeKeyStore(storedKey = FakeKey())
+        val attempts = mutableListOf<FanboxPopAttempt>()
+
+        server.execute(keyStore, attempts)
+
+        assertEquals(listOf("post.info", "pop.createChallenge", "pop.verifySignature", "post.info"), server.paths)
+        assertNull(server.jsonBodyOf("pop.verifySignature")["publicKey"])
+        assertEquals(0, keyStore.createCount)
+        assertEquals(FanboxPopKeyState.LOADED, attempts.single().keyState)
+    }
+
+    // Web 版は verify を求められても手元に鍵が無ければ、新しい鍵を登録する。
+    @Test
+    fun signatureRequiredWithoutStoredKeyRegistersNewKey() = runBlocking {
+        val server = FakePopServer(firstPostInfoError = "pop_signature_required")
+        val keyStore = FakeKeyStore()
+
+        server.execute(keyStore, mutableListOf())
+
+        assertEquals(listOf("post.info", "pop.createChallenge", "pop.registerKey", "post.info"), server.paths)
+        assertEquals(1, keyStore.createCount)
+    }
+
+    @Test
+    fun rejectedVerificationFallsBackToRegisteringTheSameKey() = runBlocking {
+        val server = FakePopServer(
+            firstPostInfoError = "pop_signature_required",
+            verifyStatus = HttpStatusCode.Forbidden,
+        )
+        val keyStore = FakeKeyStore(storedKey = FakeKey())
+        val attempts = mutableListOf<FanboxPopAttempt>()
+
+        server.execute(keyStore, attempts)
+
+        assertEquals(
+            listOf("post.info", "pop.createChallenge", "pop.verifySignature", "pop.createChallenge", "pop.registerKey", "post.info"),
+            server.paths,
+        )
+        assertEquals(0, keyStore.createCount)
+        assertTrue(attempts.single().isAccepted)
+    }
+
+    @Test
+    fun retryThatStillFailsThrowsTheOriginalForbiddenOnce() = runBlocking {
+        val server = FakePopServer(firstPostInfoError = "pop_key_registration_required", isRetryForbidden = true)
+        val attempts = mutableListOf<FanboxPopAttempt>()
+
+        assertFailsWith<FanboxException.Forbidden> { server.execute(FakeKeyStore(), attempts) }
+
+        assertEquals(1, server.paths.count { it == "pop.registerKey" })
+        assertEquals(403, attempts.single().retryStatusCode)
+    }
+
+    @Test
+    fun missingKeyStoreKeepsTheForbiddenWithoutPopRequests() = runBlocking {
+        val server = FakePopServer(firstPostInfoError = "pop_key_registration_required")
+
+        assertFailsWith<FanboxException.Forbidden> { server.execute(keyStore = null, attempts = mutableListOf()) }
+
+        assertEquals(listOf("post.info"), server.paths)
+    }
+
+    @Test
+    fun concurrentForbiddenResponsesShareOneProcedure() = runBlocking {
+        val server = FakePopServer(firstPostInfoError = "pop_key_registration_required", forbiddenCount = 2)
+        val executor = server.executor(FakeKeyStore(), mutableListOf())
+
+        val responses = (1..2).map { async(Dispatchers.Default) { executor.execute(postInfo) } }.awaitAll()
+
+        assertEquals(2, responses.size)
+        assertEquals(1, server.paths.count { it == "pop.registerKey" })
+    }
+
+    @Test
+    fun failedProcedureIsNotRepeatedDuringCooldown() = runBlocking {
+        val server = FakePopServer(
+            firstPostInfoError = "pop_key_registration_required",
+            registerStatus = HttpStatusCode.BadRequest,
+            forbiddenCount = Int.MAX_VALUE,
+        )
+        val executor = server.executor(FakeKeyStore(), mutableListOf())
+
+        repeat(2) { assertFailsWith<FanboxException.Forbidden> { executor.execute(postInfo) } }
+
+        assertEquals(1, server.paths.count { it == "pop.createChallenge" })
+    }
+
+    @Test
+    fun emptyCsrfTokenIsRefreshedBeforeTheChallenge() = runBlocking {
+        val server = FakePopServer(firstPostInfoError = "pop_key_registration_required", csrfToken = null)
+        val attempts = mutableListOf<FanboxPopAttempt>()
+
+        server.execute(FakeKeyStore(), attempts)
+
+        assertEquals("refreshed-token", server.csrfHeaderOf("pop.createChallenge"))
+        assertTrue(attempts.single().isCsrfTokenRefreshed)
+    }
+
+    @Test
+    fun storedKeyThatCannotSignIsRecreated() = runBlocking {
+        val server = FakePopServer(firstPostInfoError = "pop_signature_required")
+        val keyStore = FakeKeyStore(storedKey = FakeKey(isBroken = true))
+        val attempts = mutableListOf<FanboxPopAttempt>()
+
+        server.execute(keyStore, attempts)
+
+        assertEquals(1, keyStore.deleteCount)
+        assertEquals(FanboxPopKeyState.RECREATED, attempts.single().keyState)
+        assertEquals("pop.registerKey", server.paths[server.paths.lastIndex - 1])
+    }
+
+    @Test
+    fun derSignatureBecomesFixedSizeRawSignature() {
+        // r は符号のための 0x00 を先頭に持つ 33 バイト、s は上位の 0 が省かれた 31 バイト。
+        val rComponent = byteArrayOf(0x00) + ByteArray(32) { 0x81.toByte() }
+        val sComponent = ByteArray(31) { 0x01 }
+        val der = byteArrayOf(0x30, (2 + rComponent.size + 2 + sComponent.size).toByte(), 0x02, rComponent.size.toByte()) +
+            rComponent + byteArrayOf(0x02, sComponent.size.toByte()) + sComponent
+
+        val raw = derToRawEcdsaSignature(der)
+
+        assertEquals(64, raw.size)
+        assertContentEquals(ByteArray(32) { 0x81.toByte() }, raw.copyOfRange(0, 32))
+        assertContentEquals(byteArrayOf(0x00) + ByteArray(31) { 0x01 }, raw.copyOfRange(32, 64))
+    }
+
+    @Test
+    fun signingMessageUsesCharacterCodesInsteadOfUtf8() {
+        assertContentEquals(byteArrayOf(0x61, 0xE9.toByte()), popSigningMessageOf("aé"))
+    }
+
+    @Test
+    fun popErrorIsReadOnlyFromJsonErrorField() {
+        assertEquals(FanboxPopError.SIGNATURE_REQUIRED, popErrorOf("""{"error":"pop_signature_required","body":{}}"""))
+        assertEquals(FanboxPopError.OTHER, popErrorOf("""{"error":"general_error"}"""))
+        assertNull(popErrorOf("<html>forbidden</html>"))
+        assertFalse(popErrorOf("""{"body":{}}""") != null)
+    }
+
+    /**
+     * post.info と pop.* に応答する FANBOX の代わり。
+     *
+     * 最初の [forbiddenCount] 件の post.info に PoP の 403 を返し、それ以降は [isRetryForbidden] でなければ 200 を返す。
+     */
+    private class FakePopServer(
+        private val firstPostInfoError: String,
+        private val verifyStatus: HttpStatusCode = HttpStatusCode.OK,
+        private val registerStatus: HttpStatusCode = HttpStatusCode.OK,
+        private val isRetryForbidden: Boolean = false,
+        private val forbiddenCount: Int = 1,
+        private val csrfToken: String? = "token",
+    ) {
+        val paths = mutableListOf<String>()
+        private val requests = mutableListOf<HttpRequestData>()
+        private var postInfoCount = 0
+        private var currentCsrfToken = csrfToken
+        private val bothArrived = CompletableDeferred<Unit>()
+        private val recordLock = Mutex()
+
+        fun executor(keyStore: FanboxPopKeyStore?, attempts: MutableList<FanboxPopAttempt>): KtorFanboxRequestExecutor {
+            val client = buildFanboxExecutorHttpClient(
+                cookieStorage = AcceptAllCookiesStorage(),
+                csrfTokenProvider = { currentCsrfToken },
+                engine = MockEngine { request -> handle(request) },
+            )
+            val handler = keyStore?.let {
+                FanboxPopHandler(
+                    client = client,
+                    keyStore = it,
+                    csrfToken = { currentCsrfToken },
+                    refreshCsrfToken = { currentCsrfToken = "refreshed-token" },
+                    eventListener = { attempt -> attempts += attempt },
+                    nowEpochMilliseconds = { 0L },
+                )
+            }
+
+            return KtorFanboxRequestExecutor(client = client, popHandler = handler)
+        }
+
+        suspend fun execute(keyStore: FanboxPopKeyStore?, attempts: MutableList<FanboxPopAttempt>): String = executor(keyStore, attempts)
+            .execute(RequestDescriptor(FanboxEndpointIds.postInfo, "post.info", FanboxHttpMethod.GET))
+            .bodyText
+
+        fun jsonBodyOf(path: String): JsonObject {
+            val content = requests.last { it.url.encodedPath == "/$path" }.body as TextContent
+
+            return Json.parseToJsonElement(content.text).jsonObject
+        }
+
+        fun csrfHeaderOf(path: String): String? = requests.first { it.url.encodedPath == "/$path" }.headers[FANBOX_CSRF_HEADER]
+
+        private suspend fun MockRequestHandleScope.handle(request: HttpRequestData): HttpResponseData {
+            val path = request.url.encodedPath.removePrefix("/")
+            synchronizedAdd(path, request)
+
+            return when (path) {
+                "post.info" -> respondPostInfo()
+                "pop.createChallenge" -> respondJson("""{"body":{"challenge":"challenge-${paths.size}"}}""", HttpStatusCode.OK)
+                "pop.verifySignature" -> respondJson("""{"error":"pop_key_registration_required"}""".takeIf { verifyStatus != HttpStatusCode.OK } ?: "{}", verifyStatus)
+                "pop.registerKey" -> respondJson("{}", registerStatus)
+                else -> error("unexpected request: $path")
+            }
+        }
+
+        private suspend fun MockRequestHandleScope.respondPostInfo(): HttpResponseData {
+            val index = recordLock.withLock { postInfoCount++ }
+
+            if (forbiddenCount == 2 && index < 2) {
+                // 2 件の post.info が、どちらも手続きの前に 403 を受け取るようにする。
+                if (index == 1) bothArrived.complete(Unit)
+                bothArrived.await()
+            }
+
+            val isForbidden = index < forbiddenCount || isRetryForbidden
+
+            return if (isForbidden) {
+                respondJson("""{"error":"$firstPostInfoError","body":{"redirectTo":"https://www.fanbox.cc/pop?mode=verify"}}""", HttpStatusCode.Forbidden)
+            } else {
+                respond("ok", HttpStatusCode.OK)
+            }
+        }
+
+        // 同時実行のテストでは、複数の thread から呼ばれる。
+        private suspend fun synchronizedAdd(path: String, request: HttpRequestData) = recordLock.withLock {
+            paths += path
+            requests += request
+        }
+
+        private fun MockRequestHandleScope.respondJson(body: String, status: HttpStatusCode): HttpResponseData = respond(
+            content = body,
+            status = status,
+            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+        )
+    }
+
+    private class FakeKeyStore(private var storedKey: FanboxPopKey? = null) : FanboxPopKeyStore {
+        var createCount = 0
+        var deleteCount = 0
+
+        override suspend fun load(): FanboxPopKey? = storedKey
+
+        override suspend fun create(): FanboxPopKey = FakeKey().also { key ->
+            createCount += 1
+            storedKey = key
+        }
+
+        override suspend fun delete() {
+            deleteCount += 1
+            storedKey = null
+        }
+    }
+
+    private class FakeKey(private val isBroken: Boolean = false) : FanboxPopKey {
+        override val publicKey = FanboxPopPublicKey(x = ByteArray(32) { 1 }, y = ByteArray(32) { 2 })
+
+        override suspend fun signDer(message: ByteArray): ByteArray {
+            check(!isBroken) { "key is invalidated" }
+
+            val component = ByteArray(32) { 3 }
+
+            return byteArrayOf(0x30, 68, 0x02, 32) + component + byteArrayOf(0x02, 32) + component
+        }
+    }
+}

@@ -40,6 +40,9 @@ import me.matsumo.fankt.fanbox.guest.FanboxGuestDeliveryConfig
 import me.matsumo.fankt.fanbox.guest.FanboxGuestHost
 import me.matsumo.fankt.fanbox.guest.LoadedGuest
 import me.matsumo.fankt.fanbox.guest.ziplineGuestLoader
+import me.matsumo.fankt.fanbox.pop.FanboxPopAttempt
+import me.matsumo.fankt.fanbox.pop.FanboxPopHandler
+import me.matsumo.fankt.fanbox.pop.FanboxPopKeyStore
 import me.matsumo.fankt.fanbox.repository.FanboxCreatorRepository
 import me.matsumo.fankt.fanbox.repository.FanboxPostRepository
 import me.matsumo.fankt.fanbox.repository.FanboxSearchRepository
@@ -47,6 +50,7 @@ import me.matsumo.fankt.fanbox.repository.FanboxUserRepository
 import me.matsumo.fankt.fanbox.response.FanboxDiagnosticSink
 import me.matsumo.fankt.fanbox.transport.ktor.KtorFanboxRequestExecutor
 import okio.ByteString.Companion.toByteString
+import kotlin.time.Clock
 
 /**
  * pixivFANBOX API へのアクセスを提供する。
@@ -73,6 +77,8 @@ class Fanbox internal constructor(
     private val guestEventListener: (FanboxGuestEvent) -> Unit = {},
     private val logLevel: FanboxLogLevel = FanboxLogLevel.NONE,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val popKeyStore: FanboxPopKeyStore? = null,
+    private val popEventListener: (FanboxPopAttempt) -> Unit = {},
 ) : AutoCloseable {
     private val lifecycle = Job()
     private val resources = buildResources()
@@ -104,7 +110,15 @@ class Fanbox internal constructor(
      * thread, possibly before this constructor returns and possibly from several threads at once, so
      * it must return quickly and must not call [close]. An exception it throws is logged rather than
      * propagated.
+     *
+     * [popKeyStore] は、API が Proof-of-Possession（PoP）を求めて 403 を返したときに使う鍵の保存先。
+     * 渡した場合、FANBOX の Web 版と同じ手順で鍵の登録か署名の検証を行い、元のリクエストを 1 回だけ再送する。
+     * `null` の場合は PoP を試さず、403 を [FanboxException.Forbidden] として返す。
+     * [popEventListener] は PoP の手続きと再送の結果を、手続きごとに 1 回受け取る。
+     * [guestEventListener] と同じく background thread から呼ばれ、投げた例外は記録だけされる。
      */
+    // 公開 API の互換性を保ったまま、PoP の依存を既定値付きの引数で足すため。
+    @Suppress("LongParameterList")
     constructor(
         guestManifestUrl: String,
         guestTrustedKeys: Map<String, ByteArray>,
@@ -114,6 +128,8 @@ class Fanbox internal constructor(
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
         cookieStorage: FanboxCookieStorage = InMemoryFanboxCookieStorage(),
         tokenStore: FanboxTokenStore = InMemoryFanboxTokenStore(),
+        popKeyStore: FanboxPopKeyStore? = null,
+        popEventListener: (FanboxPopAttempt) -> Unit = {},
     ) : this(
         dependencies = createFanboxDependencies(cookieStorage, tokenStore),
         clientFactory = DefaultFanboxHttpClientFactory,
@@ -128,6 +144,8 @@ class Fanbox internal constructor(
         guestEventListener = guestEventListener,
         logLevel = logLevel,
         ioDispatcher = ioDispatcher,
+        popKeyStore = popKeyStore,
+        popEventListener = popEventListener,
     )
 
     internal constructor(
@@ -165,9 +183,11 @@ class Fanbox internal constructor(
         ).also(clients::add)
 
         try {
+            val executorClient = buildOwnedExecutorClient()
             val requestExecutor = KtorFanboxRequestExecutor(
-                client = buildOwnedExecutorClient(),
+                client = executorClient,
                 logLevel = logLevel,
+                popHandler = buildPopHandler(executorClient),
             )
             val downloadClient = buildOwnedDownloadClient()
             val diagnosticSink = FanboxDiagnosticSink { message -> Napier.w { message } }
@@ -206,6 +226,18 @@ class Fanbox internal constructor(
             closeClients(clients)?.let(failure::addSuppressed)
             throw failure
         }
+    }
+
+    // pop.* は API と同じ client で送り、Cookie と CSRF token を共有する。
+    private fun buildPopHandler(client: HttpClient): FanboxPopHandler? = popKeyStore?.let { keyStore ->
+        FanboxPopHandler(
+            client = client,
+            keyStore = keyStore,
+            csrfToken = dependencies.getCsrfToken,
+            refreshCsrfToken = { fetchAndStoreCsrfToken(::getMetadata, dependencies.setCsrfToken) },
+            eventListener = popEventListener,
+            nowEpochMilliseconds = { Clock.System.now().toEpochMilliseconds() },
+        )
     }
 
     /**
