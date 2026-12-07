@@ -1,0 +1,257 @@
+<!doctype html>
+<html class="no-js">
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" charset="UTF-8">
+    <title>me.matsumo.fankt.fanbox.pop</title>
+<link href="../../../images/logo-icon.svg" rel="icon" type="image/svg">    <script>var pathToRoot = "../../../";</script>
+    <script>document.documentElement.classList.replace("no-js","js");</script>
+    <script>const storage = localStorage.getItem("dokka-dark-mode")
+    if (storage == null) {
+        const osDarkSchemePreferred = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+        if (osDarkSchemePreferred === true) {
+            document.getElementsByTagName("html")[0].classList.add("theme-dark")
+        }
+    } else {
+        const savedDarkMode = JSON.parse(storage)
+        if(savedDarkMode === true) {
+            document.getElementsByTagName("html")[0].classList.add("theme-dark")
+        }
+    }
+    </script>
+<script type="text/javascript" src="https://unpkg.com/kotlin-playground@1/dist/playground.min.js" async></script>
+<script type="text/javascript" src="../../../scripts/sourceset_dependencies.js" async></script>
+<link href="../../../styles/style.css" rel="Stylesheet">
+<link href="../../../styles/main.css" rel="Stylesheet">
+<link href="../../../styles/prism.css" rel="Stylesheet">
+<link href="../../../styles/logo-styles.css" rel="Stylesheet">
+<link href="../../../styles/font-jb-sans-auto.css" rel="Stylesheet">
+<link href="../../../ui-kit/ui-kit.min.css" rel="Stylesheet">
+<script type="text/javascript" src="../../../scripts/clipboard.js" async></script>
+<script type="text/javascript" src="../../../scripts/navigation-loader.js" async></script>
+<script type="text/javascript" src="../../../scripts/platform-content-handler.js" async></script>
+<script type="text/javascript" src="../../../scripts/main.js" defer></script>
+<script type="text/javascript" src="../../../scripts/prism.js" async></script>
+<script type="text/javascript" src="../../../ui-kit/ui-kit.min.js" defer></script>
+<script type="text/javascript" src="../../../scripts/symbol-parameters-wrapper_deferred.js" defer></script></head>
+<body>
+    <div class="root">
+    <nav class="navigation theme-dark" id="navigation-wrapper">
+<a class="library-name--link" href="../../../index.html">
+                    fanbox
+            </a>        <button class="navigation-controls--btn navigation-controls--btn_toc ui-kit_mobile-only" id="toc-toggle" type="button">Toggle table of contents
+        </button>
+        <div class="navigation-controls--break ui-kit_mobile-only"></div>
+        <div class="library-version" id="library-version">0.2.7
+        </div>
+        <div class="navigation-controls">
+        <div class="filter-section filter-section_loading" id="filter-section">
+                <button class="platform-tag platform-selector common-like" data-active="" data-filter=":fankt:fanbox/commonMain">common</button>
+            <div class="dropdown filter-section--dropdown" data-role="dropdown" id="filter-section-dropdown">
+                <button class="button button_dropdown filter-section--dropdown-toggle" role="combobox" data-role="dropdown-toggle" aria-controls="platform-tags-listbox" aria-haspopup="listbox" aria-expanded="false" aria-label="Toggle source sets"></button>
+                <ul role="listbox" id="platform-tags-listbox" class="dropdown--list" data-role="dropdown-listbox">
+                    <div class="dropdown--header"><span>Platform filter</span>
+                        <button class="button" data-role="dropdown-toggle" aria-label="Close platform filter">
+                            <i class="ui-kit-icon ui-kit-icon_cross"></i>
+                        </button>
+                    </div>
+                        <li role="option" class="dropdown--option platform-selector-option common-like" tabindex="0">
+                            <label class="checkbox">
+                                <input type="checkbox" class="checkbox--input" id=":fankt:fanbox/commonMain" data-filter=":fankt:fanbox/commonMain">
+                                <span class="checkbox--icon"></span>
+                                common
+                            </label>
+                        </li>
+                </ul>
+                <div class="dropdown--overlay"></div>
+            </div>
+        </div>
+            <button class="navigation-controls--btn navigation-controls--btn_theme" id="theme-toggle-button" type="button">Switch theme
+            </button>
+            <div class="navigation-controls--btn navigation-controls--btn_search" id="searchBar" role="button">Search in
+                API
+            </div>
+        </div>
+    </nav>
+        <div id="container">
+            <div class="sidebar" id="leftColumn">
+                <div class="dropdown theme-dark_mobile" data-role="dropdown" id="toc-dropdown">
+                    <ul role="listbox" id="toc-listbox" class="dropdown--list dropdown--list_toc-list" data-role="dropdown-listbox">
+                        <div class="dropdown--header">
+                            <span>
+                                    fanbox
+                            </span>
+                            <button class="button" data-role="dropdown-toggle" aria-label="Close table of contents">
+                                <i class="ui-kit-icon ui-kit-icon_cross"></i>
+                            </button>
+                        </div>
+                        <div class="sidebar--inner" id="sideMenu"></div>
+                    </ul>
+                    <div class="dropdown--overlay"></div>
+                </div>
+            </div>
+            <div id="main">
+<div class="main-content" data-page-type="package" id="content" pageids="fanbox::me.matsumo.fankt.fanbox.pop////PointingToDeclaration//-1898352095">
+  <div class="breadcrumbs"><a href="../index.html">fanbox</a><span class="delimiter">/</span><span class="current">me.matsumo.fankt.fanbox.pop</span></div>
+  <div class="cover ">
+    <h1 class="cover"><span><span>Package-level</span></span> <span><span>declarations</span></span></h1>
+  </div>
+  <div class="tabbedcontent">
+    <div class="tabs-section" tabs-section="tabs-section"><button class="section-tab" data-active="" data-togglable="TYPE">Types</button></div>
+    <div class="tabs-section-body">
+      <div data-togglable="TYPE">
+        <h2 class="">Types</h2>
+        <div class="table"><a data-name="1480494043%2FClasslikes%2F-1898352095" anchor-label="FanboxPopAttempt" id="1480494043%2FClasslikes%2F-1898352095" data-filterable-set=":fankt:fanbox/commonMain"></a>
+          <div class="table-row" data-filterable-current=":fankt:fanbox/commonMain" data-filterable-set=":fankt:fanbox/commonMain">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="-fanbox-pop-attempt/index.html"><span>Fanbox</span><wbr><span>Pop</span><wbr><span><span>Attempt</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="1480494043%2FClasslikes%2F-1898352095"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":fankt:fanbox/commonMain"><div class="symbol monospace"><span class="token keyword">data </span><span class="token keyword">class </span><a href="-fanbox-pop-attempt/index.html">FanboxPopAttempt</a><span class="token punctuation">(</span><span class="parameters "><span class="parameter "><span class="token keyword">val </span>endpoint<span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-string/index.html">String</a><span class="token punctuation">, </span></span><span class="parameter "><span class="token keyword">val </span>requiredError<span class="token operator">: </span><a href="-fanbox-pop-error/index.html">FanboxPopError</a><span class="token punctuation">, </span></span><span class="parameter "><span class="token keyword">val </span>keyState<span class="token operator">: </span><a href="-fanbox-pop-key-state/index.html">FanboxPopKeyState</a><span class="token punctuation">, </span></span><span class="parameter "><span class="token keyword">val </span>isCsrfTokenRefreshed<span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-boolean/index.html">Boolean</a><span class="token punctuation">, </span></span><span class="parameter "><span class="token keyword">val </span>steps<span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.collections/-list/index.html">List</a><span class="token operator">&lt;</span><a href="-fanbox-pop-step-result/index.html">FanboxPopStepResult</a><span class="token operator">&gt;</span><span class="token punctuation">, </span></span><span class="parameter "><span class="token keyword">val </span>failure<span class="token operator">: </span><a href="-fanbox-pop-failure/index.html">FanboxPopFailure</a><span class="token operator">?</span><span class="token punctuation">, </span></span><span class="parameter "><span class="token keyword">val </span>hasSetCookie<span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-boolean/index.html">Boolean</a><span class="token punctuation">, </span></span><span class="parameter "><span class="token keyword">val </span>retryStatusCode<span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-int/index.html">Int</a><span class="token operator">?</span><span class="token operator"> = </span>null</span></span><span class="token punctuation">)</span></div><div class="brief "><p class="paragraph">PoP の手続き 1 回分の結果。</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="-1756913984%2FClasslikes%2F-1898352095" anchor-label="FanboxPopError" id="-1756913984%2FClasslikes%2F-1898352095" data-filterable-set=":fankt:fanbox/commonMain"></a>
+          <div class="table-row" data-filterable-current=":fankt:fanbox/commonMain" data-filterable-set=":fankt:fanbox/commonMain">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="-fanbox-pop-error/index.html"><span>Fanbox</span><wbr><span>Pop</span><wbr><span><span>Error</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="-1756913984%2FClasslikes%2F-1898352095"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":fankt:fanbox/commonMain"><div class="symbol monospace"><span class="token keyword">enum </span><a href="-fanbox-pop-error/index.html">FanboxPopError</a> : <a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-enum/index.html">Enum</a><span class="token operator">&lt;</span><a href="-fanbox-pop-error/index.html">FanboxPopError</a><span class="token operator">&gt; </span></div><div class="brief "><p class="paragraph">FANBOX の応答の <code class="lang-kotlin">error</code> の値。</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="1796950974%2FClasslikes%2F-1898352095" anchor-label="FanboxPopFailure" id="1796950974%2FClasslikes%2F-1898352095" data-filterable-set=":fankt:fanbox/commonMain"></a>
+          <div class="table-row" data-filterable-current=":fankt:fanbox/commonMain" data-filterable-set=":fankt:fanbox/commonMain">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="-fanbox-pop-failure/index.html"><span>Fanbox</span><wbr><span>Pop</span><wbr><span><span>Failure</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="1796950974%2FClasslikes%2F-1898352095"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":fankt:fanbox/commonMain"><div class="symbol monospace"><span class="token keyword">enum </span><a href="-fanbox-pop-failure/index.html">FanboxPopFailure</a> : <a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-enum/index.html">Enum</a><span class="token operator">&lt;</span><a href="-fanbox-pop-failure/index.html">FanboxPopFailure</a><span class="token operator">&gt; </span></div><div class="brief "><p class="paragraph">PoP の手続きを最後まで進められなかった理由。</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="-1092285431%2FClasslikes%2F-1898352095" anchor-label="FanboxPopKey" id="-1092285431%2FClasslikes%2F-1898352095" data-filterable-set=":fankt:fanbox/commonMain"></a>
+          <div class="table-row" data-filterable-current=":fankt:fanbox/commonMain" data-filterable-set=":fankt:fanbox/commonMain">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="-fanbox-pop-key/index.html"><span>Fanbox</span><wbr><span>Pop</span><wbr><span><span>Key</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="-1092285431%2FClasslikes%2F-1898352095"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":fankt:fanbox/commonMain"><div class="symbol monospace"><span class="token keyword">interface </span><a href="-fanbox-pop-key/index.html">FanboxPopKey</a></div><div class="brief "><p class="paragraph"><a href="-fanbox-pop-key-store/index.html">FanboxPopKeyStore</a> が保存する ECDSA P-256 の鍵。</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="-506731512%2FClasslikes%2F-1898352095" anchor-label="FanboxPopKeyState" id="-506731512%2FClasslikes%2F-1898352095" data-filterable-set=":fankt:fanbox/commonMain"></a>
+          <div class="table-row" data-filterable-current=":fankt:fanbox/commonMain" data-filterable-set=":fankt:fanbox/commonMain">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="-fanbox-pop-key-state/index.html"><span>Fanbox</span><wbr><span>Pop</span><wbr><span>Key</span><wbr><span><span>State</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="-506731512%2FClasslikes%2F-1898352095"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":fankt:fanbox/commonMain"><div class="symbol monospace"><span class="token keyword">enum </span><a href="-fanbox-pop-key-state/index.html">FanboxPopKeyState</a> : <a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-enum/index.html">Enum</a><span class="token operator">&lt;</span><a href="-fanbox-pop-key-state/index.html">FanboxPopKeyState</a><span class="token operator">&gt; </span></div><div class="brief "><p class="paragraph">手続きで使った鍵の状態。</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="-1701303880%2FClasslikes%2F-1898352095" anchor-label="FanboxPopKeyStore" id="-1701303880%2FClasslikes%2F-1898352095" data-filterable-set=":fankt:fanbox/commonMain"></a>
+          <div class="table-row" data-filterable-current=":fankt:fanbox/commonMain" data-filterable-set=":fankt:fanbox/commonMain">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="-fanbox-pop-key-store/index.html"><span>Fanbox</span><wbr><span>Pop</span><wbr><span>Key</span><wbr><span><span>Store</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="-1701303880%2FClasslikes%2F-1898352095"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":fankt:fanbox/commonMain"><div class="symbol monospace"><span class="token keyword">interface </span><a href="-fanbox-pop-key-store/index.html">FanboxPopKeyStore</a></div><div class="brief "><p class="paragraph">FANBOX の Proof-of-Possession（PoP）で使う ECDSA P-256 の鍵の保存先。</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="-181572142%2FClasslikes%2F-1898352095" anchor-label="FanboxPopPublicKey" id="-181572142%2FClasslikes%2F-1898352095" data-filterable-set=":fankt:fanbox/commonMain"></a>
+          <div class="table-row" data-filterable-current=":fankt:fanbox/commonMain" data-filterable-set=":fankt:fanbox/commonMain">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="-fanbox-pop-public-key/index.html"><span>Fanbox</span><wbr><span>Pop</span><wbr><span>Public</span><wbr><span><span>Key</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="-181572142%2FClasslikes%2F-1898352095"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":fankt:fanbox/commonMain"><div class="symbol monospace"><span class="token keyword">class </span><a href="-fanbox-pop-public-key/index.html">FanboxPopPublicKey</a><span class="token punctuation">(</span><span class="parameters "><span class="parameter "><span class="token keyword">val </span>x<span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-byte-array/index.html">ByteArray</a><span class="token punctuation">, </span></span><span class="parameter "><span class="token keyword">val </span>y<span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-byte-array/index.html">ByteArray</a></span></span><span class="token punctuation">)</span></div><div class="brief "><p class="paragraph">ECDSA P-256 の公開鍵の座標。</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="-3933074%2FClasslikes%2F-1898352095" anchor-label="FanboxPopStep" id="-3933074%2FClasslikes%2F-1898352095" data-filterable-set=":fankt:fanbox/commonMain"></a>
+          <div class="table-row" data-filterable-current=":fankt:fanbox/commonMain" data-filterable-set=":fankt:fanbox/commonMain">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="-fanbox-pop-step/index.html"><span>Fanbox</span><wbr><span>Pop</span><wbr><span><span>Step</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="-3933074%2FClasslikes%2F-1898352095"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":fankt:fanbox/commonMain"><div class="symbol monospace"><span class="token keyword">enum </span><a href="-fanbox-pop-step/index.html">FanboxPopStep</a> : <a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-enum/index.html">Enum</a><span class="token operator">&lt;</span><a href="-fanbox-pop-step/index.html">FanboxPopStep</a><span class="token operator">&gt; </span></div><div class="brief "><p class="paragraph">PoP で送るリクエスト。</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+<a data-name="-132893423%2FClasslikes%2F-1898352095" anchor-label="FanboxPopStepResult" id="-132893423%2FClasslikes%2F-1898352095" data-filterable-set=":fankt:fanbox/commonMain"></a>
+          <div class="table-row" data-filterable-current=":fankt:fanbox/commonMain" data-filterable-set=":fankt:fanbox/commonMain">
+            <div class="main-subrow keyValue ">
+              <div class=""><span class="inline-flex">
+                  <div><a href="-fanbox-pop-step-result/index.html"><span>Fanbox</span><wbr><span>Pop</span><wbr><span>Step</span><wbr><span><span>Result</span></span></a></div>
+<span class="anchor-wrapper"><span class="anchor-icon" pointing-to="-132893423%2FClasslikes%2F-1898352095"></span>
+                    <div class="copy-popup-wrapper "><span class="copy-popup-icon"></span><span>Link copied to clipboard</span></div>
+                  </span></span></div>
+              <div>
+                <div class="title">
+                  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":fankt:fanbox/commonMain"><div class="symbol monospace"><span class="token keyword">data </span><span class="token keyword">class </span><a href="-fanbox-pop-step-result/index.html">FanboxPopStepResult</a><span class="token punctuation">(</span><span class="parameters "><span class="parameter "><span class="token keyword">val </span>step<span class="token operator">: </span><a href="-fanbox-pop-step/index.html">FanboxPopStep</a><span class="token punctuation">, </span></span><span class="parameter "><span class="token keyword">val </span>statusCode<span class="token operator">: </span><a href="https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-int/index.html">Int</a><span class="token operator">?</span><span class="token punctuation">, </span></span><span class="parameter "><span class="token keyword">val </span>error<span class="token operator">: </span><a href="-fanbox-pop-error/index.html">FanboxPopError</a><span class="token operator">?</span></span></span><span class="token punctuation">)</span></div><div class="brief "><p class="paragraph">送った <code class="lang-kotlin">pop.*</code> リクエスト 1 件の結果。</p></div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    <div class="footer">
+        <a href="#content" id="go-to-top-link" class="footer--button footer--button_go-to-top"></a>
+        <span>© 2026 Copyright</span>
+        <span class="pull-right">
+            <span>Generated by </span>
+            <a class="footer--link footer--link_external" href="https://github.com/Kotlin/dokka">
+                <span>dokka</span>
+            </a>
+        </span>
+    </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

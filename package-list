@@ -3,6 +3,7 @@ $dokka.linkExtension:html
 
 module:fanbox
 me.matsumo.fankt.fanbox
+me.matsumo.fankt.fanbox.pop
 module:fanbox-core
 me.matsumo.fankt.fanbox
 me.matsumo.fankt.fanbox.domain
