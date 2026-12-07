@@ -37,11 +37,7 @@ class FanboxPopPublicKey(
     val y: ByteArray,
 ) {
     init {
-        require(x.size == COORDINATE_SIZE) { "x must be $COORDINATE_SIZE bytes: ${x.size}" }
-        require(y.size == COORDINATE_SIZE) { "y must be $COORDINATE_SIZE bytes: ${y.size}" }
-    }
-
-    private companion object {
-        const val COORDINATE_SIZE = 32
+        require(x.size == 32) { "x must be 32 bytes: ${x.size}" }
+        require(y.size == 32) { "y must be 32 bytes: ${y.size}" }
     }
 }

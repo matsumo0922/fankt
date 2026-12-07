@@ -105,7 +105,8 @@ internal class KtorFanboxRequestExecutor(
                     redirectCount = redirectCount,
                 )
             }.onFailure { failure ->
-                pendingAttempt?.let { attempt -> reportRetry(attempt, (failure as? FanboxException)?.statusCode) }
+                // キャンセルは再送の失敗ではないため、再送の結果として通知しない。
+                if (failure !is CancellationException) pendingAttempt?.let { attempt -> reportRetry(attempt, (failure as? FanboxException)?.statusCode) }
             }.getOrThrow()
 
             when (outcome) {
@@ -173,7 +174,13 @@ internal class KtorFanboxRequestExecutor(
 
         if (isPopRetried || handler.isInsideProcedure()) throw outcome.failure
 
-        return when (val resolution = handler.resolve(endpoint, outcome.error, popGeneration)) {
+        val resolution = handler.resolve(
+            endpoint = endpoint,
+            requiredError = outcome.error,
+            observedGeneration = popGeneration,
+        )
+
+        return when (resolution) {
             is FanboxPopResolution.Performed -> {
                 if (!resolution.attempt.isAccepted) {
                     handler.report(resolution.attempt)
@@ -189,7 +196,9 @@ internal class KtorFanboxRequestExecutor(
     }
 
     private fun reportRetry(attempt: FanboxPopAttempt, statusCode: Int?) {
-        popHandler?.report(attempt.copy(retryStatusCode = statusCode))
+        val completed = attempt.copy(retryStatusCode = statusCode)
+
+        popHandler?.report(completed)
     }
 
     private suspend fun readResponse(

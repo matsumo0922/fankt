@@ -50,7 +50,6 @@ import me.matsumo.fankt.fanbox.repository.FanboxUserRepository
 import me.matsumo.fankt.fanbox.response.FanboxDiagnosticSink
 import me.matsumo.fankt.fanbox.transport.ktor.KtorFanboxRequestExecutor
 import okio.ByteString.Companion.toByteString
-import kotlin.time.Clock
 
 /**
  * pixivFANBOX API へのアクセスを提供する。
@@ -236,7 +235,6 @@ class Fanbox internal constructor(
             csrfToken = dependencies.getCsrfToken,
             refreshCsrfToken = { fetchAndStoreCsrfToken(::getMetadata, dependencies.setCsrfToken) },
             eventListener = popEventListener,
-            nowEpochMilliseconds = { Clock.System.now().toEpochMilliseconds() },
         )
     }
 

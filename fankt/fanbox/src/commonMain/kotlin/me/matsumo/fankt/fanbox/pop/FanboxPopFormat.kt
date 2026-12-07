@@ -12,11 +12,6 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlin.io.encoding.Base64
 
-private const val ECDSA_P256_COMPONENT_SIZE = 32
-
-/** FANBOX の Web 版が `returnTo` に使うトップページ。403 の `redirectTo` に `return_to` は含まれない。 */
-internal const val FANBOX_POP_RETURN_TO = "https://www.fanbox.cc/"
-
 /** FANBOX の応答 `{"error": ...}` から PoP の `error` を読む。`error` が無いか JSON でない場合は `null` を返す。 */
 internal fun popErrorOf(body: String?): FanboxPopError? {
     val code = jsonObjectOf(body)?.let { root -> (root["error"] as? JsonPrimitive)?.contentOrNull } ?: return null
@@ -67,15 +62,26 @@ internal fun popRequestBodyOf(
             put("ext", true)
             putJsonArray("key_ops") { add("verify") }
             put("kty", "EC")
-            put("x", publicKey.x.toBase64Url())
-            put("y", publicKey.y.toBase64Url())
+            put(
+                key = "x",
+                value = publicKey.x.toBase64Url(),
+            )
+            put(
+                key = "y",
+                value = publicKey.y.toBase64Url(),
+            )
         }
     }
-    put("signature", signature.toBase64Url())
-    put("returnTo", FANBOX_POP_RETURN_TO)
+    put(
+        key = "signature",
+        value = signature.toBase64Url(),
+    )
+    // Web 版は自分が開いているページを return_to に足すが、403 の redirectTo には含まれない。アプリにはページが無いため、トップページにする。
+    put("returnTo", "https://www.fanbox.cc/")
 }.toString()
 
 private fun readDerInteger(der: ByteArray, offset: Int): Pair<ByteArray, Int> {
+    require(offset + 2 <= der.size) { "DER INTEGER header overruns the signature" }
     require(der[offset] == 0x02.toByte()) { "Expected DER INTEGER at $offset" }
 
     val length = der[offset + 1].toInt() and 0xFF
@@ -90,9 +96,9 @@ private fun readDerInteger(der: ByteArray, offset: Int): Pair<ByteArray, Int> {
 private fun ByteArray.toFixedSize(): ByteArray {
     val trimmed = dropWhile { it == 0.toByte() }.toByteArray()
 
-    require(trimmed.size <= ECDSA_P256_COMPONENT_SIZE) { "ECDSA component too large: ${trimmed.size}" }
+    require(trimmed.size <= 32) { "ECDSA component too large: ${trimmed.size}" }
 
-    return ByteArray(ECDSA_P256_COMPONENT_SIZE - trimmed.size) + trimmed
+    return ByteArray(32 - trimmed.size) + trimmed
 }
 
 private fun ByteArray.toBase64Url(): String = Base64.UrlSafe
