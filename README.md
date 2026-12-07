@@ -473,6 +473,42 @@ media URLs and consumes response bodies incrementally. Close `Fanbox` after all 
 finish. Calls started after `Fanbox.close()` fail with `IllegalStateException`; the HTTP engine may
 finish shutdown asynchronously.
 
+#### Proof-of-Possession
+
+FANBOX can require Proof-of-Possession (PoP) for an account. Its API then answers with HTTP 403 and
+`pop_key_registration_required` or `pop_signature_required` until the client registers an ECDSA P-256
+key or signs a challenge with the registered key. Pass `popKeyStore` to let `Fanbox` handle this the
+way the FANBOX web client does:
+
+```kotlin
+val fanbox = Fanbox(
+    guestManifestUrl = guestManifestUrl,
+    guestTrustedKeys = guestTrustedKeys,
+    guestCache = guestCache,
+    cookieStorage = cookieStorage,
+    popKeyStore = applicationPopKeyStore,
+    popEventListener = { attempt -> report(attempt) },
+)
+```
+
+On such a 403, `Fanbox` calls `pop.createChallenge`, signs the challenge, and sends
+`pop.verifySignature` when the 403 asks for a signature and a stored key exists, or `pop.registerKey`
+with the stored key or a new one otherwise. A verification rejected with 400 or 403 falls back once to
+registering the same key. The original request is then sent again once. When the procedure fails, or
+the request is refused again, the original 403 is thrown as `FanboxException.Forbidden`.
+
+Concurrent 403 responses share one procedure. After a failed procedure, `Fanbox` returns the 403
+without a new procedure for 60 seconds. An empty CSRF token is refreshed before the procedure starts.
+
+`FanboxPopKeyStore` keeps the key on the device, for example in the Android Keystore or the iOS
+Keychain. `FanboxPopKey.signDer()` returns a DER ECDSA signature over SHA-256, and `Fanbox` converts it
+to the raw form the web client sends. An exception from the store is recorded as a failed procedure,
+and a key that cannot be loaded or used for signing is deleted and created again once.
+
+`popEventListener` receives one `FanboxPopAttempt` per procedure, together with the status of the
+request sent again. It holds only enum values and HTTP statuses, never the challenge, signature, key,
+Cookie, or CSRF token. Without `popKeyStore`, `Fanbox` does not try PoP and returns the 403.
+
 #### Media downloads
 
 Pass the complete media URL returned by FANBOX to `Fanbox.download()` instead of reconstructing a
