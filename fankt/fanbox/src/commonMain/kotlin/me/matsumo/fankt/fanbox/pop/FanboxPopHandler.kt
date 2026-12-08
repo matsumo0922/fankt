@@ -35,14 +35,15 @@ import kotlin.time.TimeSource
  * 自分が送った後に手続きが終わっていれば、手続きを繰り返さずにその結果を使う。失敗した手続きの後は
  * [cooldown] の間、手続きを始めずに元の 403 を返し、`pop.*` を連打しない。
  */
-// 失敗の経路ごとに記録の値を分けるため、分岐が多い。
-@Suppress("TooManyFunctions")
+// 失敗の経路ごとに記録の値を分けるため、分岐が多い。テスト用に時計やタイムアウトも受け取る。
+@Suppress("TooManyFunctions", "LongParameterList")
 internal class FanboxPopHandler(
     private val client: HttpClient,
     private val keyStore: FanboxPopKeyStore,
     private val csrfToken: suspend () -> String?,
     private val refreshCsrfToken: suspend () -> Unit,
     private val eventListener: (FanboxPopAttempt) -> Unit,
+    private val popFallback: (suspend (FanboxPopError) -> FanboxPopFallbackResult)? = null,
     // 端末の時刻の変更でクールダウンが長引かないよう、単調増加の時計で測る。
     private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     private val timeout: Duration = 30.seconds,
@@ -86,15 +87,32 @@ internal class FanboxPopHandler(
         if (cooldownUntil?.hasNotPassedNow() == true) return@withLock FanboxPopResolution.Skipped
 
         val recorder = PopAttemptRecorder(endpoint, requiredError)
-        val attempt = withContext(PopProcedureElement()) {
+        val nativeAttempt = withContext(PopProcedureElement()) {
             withTimeoutOrNull(timeout) { perform(recorder) }
         } ?: recorder.finish(FanboxPopFailure.TIMEOUT)
+        val attempt = applyFallback(nativeAttempt, requiredError)
 
         generation += 1
         isLastAccepted = attempt.isAccepted
-        if (!attempt.isAccepted) cooldownUntil = timeSource.markNow() + cooldown
+        val shouldCooldown = !attempt.isAccepted && attempt.fallback != FanboxPopFallbackResult.SKIPPED
+        if (shouldCooldown) cooldownUntil = timeSource.markNow() + cooldown
 
         FanboxPopResolution.Performed(attempt)
+    }
+
+    private suspend fun applyFallback(
+        nativeAttempt: FanboxPopAttempt,
+        requiredError: FanboxPopError,
+    ): FanboxPopAttempt {
+        val fallback = popFallback ?: return nativeAttempt
+        if (nativeAttempt.isAccepted) return nativeAttempt
+
+        // 予備の手続きは利用者の操作を待ちうるため、ネイティブのタイムアウトの外で呼ぶ。
+        val fallbackResult = guarded("run the PoP fallback") {
+            withContext(PopProcedureElement()) { fallback(requiredError) }
+        }.getOrElse { FanboxPopFallbackResult.FAILED }
+
+        return nativeAttempt.copy(fallback = fallbackResult)
     }
 
     /** 手続きと、その後に再送した元のリクエストの結果を通知する。listener の例外は記録だけして呼び出し元へ伝えない。 */

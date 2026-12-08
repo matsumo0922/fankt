@@ -334,6 +334,45 @@ class FanboxPopHandlerTest {
         assertNull(popOtherErrorCodeOf("""{"body":{}}"""))
     }
 
+    @Test
+    fun fallbackSuccessRetriesAfterNativeRejection() = runBlocking {
+        val server = FakePopServer(
+            firstPostInfoError = "pop_signature_required",
+            verifyStatus = HttpStatusCode.Unauthorized,
+            popFallback = { FanboxPopFallbackResult.SUCCEEDED },
+        )
+        val attempts = mutableListOf<FanboxPopAttempt>()
+
+        val response = server.execute(FakeKeyStore(storedKey = FakeKey()), attempts)
+
+        assertEquals("ok", response)
+        val attempt = attempts.single()
+        assertEquals(FanboxPopFallbackResult.SUCCEEDED, attempt.fallback)
+        assertTrue(attempt.isAccepted)
+        assertEquals(200, attempt.retryStatusCode)
+    }
+
+    @Test
+    fun skippedFallbackDoesNotEnterCooldown() = runBlocking {
+        var fallbackCalls = 0
+        val server = FakePopServer(
+            firstPostInfoError = "pop_signature_required",
+            verifyStatus = HttpStatusCode.Unauthorized,
+            forbiddenCount = Int.MAX_VALUE,
+            popFallback = {
+                fallbackCalls += 1
+                FanboxPopFallbackResult.SKIPPED
+            },
+        )
+        val attempts = mutableListOf<FanboxPopAttempt>()
+        val executor = server.executor(FakeKeyStore(storedKey = FakeKey()), attempts)
+
+        repeat(2) { assertFailsWith<FanboxException.Forbidden> { executor.execute(postInfo) } }
+
+        assertEquals(2, fallbackCalls)
+        assertEquals(listOf(FanboxPopFallbackResult.SKIPPED, FanboxPopFallbackResult.SKIPPED), attempts.map { it.fallback })
+    }
+
     /**
      * post.info と pop.* に応答する FANBOX の代わり。
      *
@@ -349,6 +388,7 @@ class FanboxPopHandlerTest {
         private val refreshCsrfToken: (FakePopServer) -> Unit = { server -> server.currentCsrfToken = "refreshed-token" },
         private val challengeDelay: Duration = Duration.ZERO,
         private val timeout: Duration = 30.seconds,
+        private val popFallback: (suspend (FanboxPopError) -> FanboxPopFallbackResult)? = null,
         val timeSource: TestTimeSource = TestTimeSource(),
     ) {
         val paths = mutableListOf<String>()
@@ -371,6 +411,7 @@ class FanboxPopHandlerTest {
                     csrfToken = { currentCsrfToken },
                     refreshCsrfToken = { refreshCsrfToken(this) },
                     eventListener = { attempt -> attempts += attempt },
+                    popFallback = popFallback,
                     timeSource = timeSource,
                     timeout = timeout,
                 )
