@@ -18,7 +18,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -335,65 +334,6 @@ class FanboxPopHandlerTest {
         assertNull(popOtherErrorCodeOf("""{"body":{}}"""))
     }
 
-    @Test
-    fun fallbackSuccessRetriesAfterNativeRejection() = runBlocking {
-        val server = FakePopServer(
-            firstPostInfoError = "pop_signature_required",
-            verifyStatus = HttpStatusCode.Unauthorized,
-            popFallback = { FanboxPopFallbackResult.SUCCEEDED },
-        )
-        val attempts = mutableListOf<FanboxPopAttempt>()
-
-        val response = server.execute(FakeKeyStore(storedKey = FakeKey()), attempts)
-
-        assertEquals("ok", response)
-        val attempt = attempts.single()
-        assertEquals(FanboxPopFallbackResult.SUCCEEDED, attempt.fallback)
-        assertTrue(attempt.isAccepted)
-        assertEquals(200, attempt.retryStatusCode)
-    }
-
-    @Test
-    fun skippedFallbackDoesNotEnterCooldown() = runBlocking {
-        var fallbackCalls = 0
-        val server = FakePopServer(
-            firstPostInfoError = "pop_signature_required",
-            verifyStatus = HttpStatusCode.Unauthorized,
-            forbiddenCount = Int.MAX_VALUE,
-            popFallback = {
-                fallbackCalls += 1
-                FanboxPopFallbackResult.SKIPPED
-            },
-        )
-        val attempts = mutableListOf<FanboxPopAttempt>()
-        val executor = server.executor(FakeKeyStore(storedKey = FakeKey()), attempts)
-
-        repeat(2) { assertFailsWith<FanboxException.Forbidden> { executor.execute(postInfo) } }
-
-        assertEquals(2, fallbackCalls)
-        assertEquals(listOf(FanboxPopFallbackResult.SKIPPED, FanboxPopFallbackResult.SKIPPED), attempts.map { it.fallback })
-    }
-
-    @Test
-    fun networkFailureDoesNotInvokeFallback() = runBlocking {
-        var fallbackCalls = 0
-        val server = FakePopServer(
-            firstPostInfoError = "pop_signature_required",
-            isChallengeNetworkError = true,
-            popFallback = {
-                fallbackCalls += 1
-                FanboxPopFallbackResult.SUCCEEDED
-            },
-        )
-        val attempts = mutableListOf<FanboxPopAttempt>()
-
-        assertFailsWith<FanboxException.Forbidden> { server.execute(FakeKeyStore(storedKey = FakeKey()), attempts) }
-
-        assertEquals(0, fallbackCalls)
-        assertEquals(FanboxPopFailure.NETWORK, attempts.single().failure)
-        assertNull(attempts.single().fallback)
-    }
-
     /**
      * post.info と pop.* に応答する FANBOX の代わり。
      *
@@ -408,9 +348,7 @@ class FanboxPopHandlerTest {
         private val csrfToken: String? = "token",
         private val refreshCsrfToken: (FakePopServer) -> Unit = { server -> server.currentCsrfToken = "refreshed-token" },
         private val challengeDelay: Duration = Duration.ZERO,
-        private val isChallengeNetworkError: Boolean = false,
         private val timeout: Duration = 30.seconds,
-        private val popFallback: (suspend (FanboxPopError) -> FanboxPopFallbackResult)? = null,
         val timeSource: TestTimeSource = TestTimeSource(),
     ) {
         val paths = mutableListOf<String>()
@@ -433,7 +371,6 @@ class FanboxPopHandlerTest {
                     csrfToken = { currentCsrfToken },
                     refreshCsrfToken = { refreshCsrfToken(this) },
                     eventListener = { attempt -> attempts += attempt },
-                    popFallback = popFallback,
                     timeSource = timeSource,
                     timeout = timeout,
                 )
@@ -482,7 +419,6 @@ class FanboxPopHandlerTest {
         }
 
         private suspend fun MockRequestHandleScope.respondChallenge(): HttpResponseData {
-            if (isChallengeNetworkError) throw IOException("network unreachable")
             delay(challengeDelay)
 
             return respondJson("""{"body":{"challenge":"challenge-${paths.size}"}}""", HttpStatusCode.OK)

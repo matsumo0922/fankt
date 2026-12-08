@@ -13,7 +13,6 @@ package me.matsumo.fankt.fanbox.pop
  * @property failure 手続きを最後まで進められなかった理由。最後まで進めた場合は `null`。
  * @property hasSetCookie `pop.*` の応答のいずれかに Set-Cookie があったか。
  * @property retryStatusCode 手続きの後に再送した元のリクエストの HTTP status。再送しなかった場合や、応答を受け取れなかった場合は `null`。
- * @property fallback ネイティブの手続きが受け付けられなかったときに呼んだ予備の手続きの結果。呼ばなかった場合は `null`。
  */
 data class FanboxPopAttempt(
     val endpoint: String,
@@ -24,30 +23,15 @@ data class FanboxPopAttempt(
     val failure: FanboxPopFailure?,
     val hasSetCookie: Boolean,
     val retryStatusCode: Int? = null,
-    val fallback: FanboxPopFallbackResult? = null,
 ) {
-    /** ネイティブの手続きか予備の手続きのどちらかが成功したか。 */
+    /** 最後に送った鍵の登録か署名の検証を、FANBOX が受け付けたか。 */
     val isAccepted: Boolean
         get() {
             val lastStep = steps.lastOrNull()
             val isKeyStep = lastStep != null && lastStep.step != FanboxPopStep.CREATE_CHALLENGE
-            val isStepAccepted = isKeyStep && lastStep.isAccepted
-            val isNativeAccepted = failure == null && isStepAccepted
 
-            return isNativeAccepted || fallback == FanboxPopFallbackResult.SUCCEEDED
+            return failure == null && isKeyStep && lastStep.isAccepted
         }
-}
-
-/** ネイティブの PoP の手続きが受け付けられなかったときに呼ぶ予備の手続きの結果。 */
-enum class FanboxPopFallbackResult {
-    /** 予備の手続きに成功した。元のリクエストを 1 回再送する。 */
-    SUCCEEDED,
-
-    /** 予備の手続きに失敗した。クールダウンに入る。 */
-    FAILED,
-
-    /** 予備の手続きを試さなかった。クールダウンに入れない。 */
-    SKIPPED,
 }
 
 /**

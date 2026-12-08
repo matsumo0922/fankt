@@ -41,8 +41,6 @@ import me.matsumo.fankt.fanbox.guest.FanboxGuestHost
 import me.matsumo.fankt.fanbox.guest.LoadedGuest
 import me.matsumo.fankt.fanbox.guest.ziplineGuestLoader
 import me.matsumo.fankt.fanbox.pop.FanboxPopAttempt
-import me.matsumo.fankt.fanbox.pop.FanboxPopError
-import me.matsumo.fankt.fanbox.pop.FanboxPopFallbackResult
 import me.matsumo.fankt.fanbox.pop.FanboxPopHandler
 import me.matsumo.fankt.fanbox.pop.FanboxPopKeyStore
 import me.matsumo.fankt.fanbox.repository.FanboxCreatorRepository
@@ -80,7 +78,6 @@ class Fanbox internal constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val popKeyStore: FanboxPopKeyStore? = null,
     private val popEventListener: (FanboxPopAttempt) -> Unit = {},
-    private val popFallback: (suspend (FanboxPopError) -> FanboxPopFallbackResult)? = null,
 ) : AutoCloseable {
     private val lifecycle = Job()
     private val resources = buildResources()
@@ -118,9 +115,6 @@ class Fanbox internal constructor(
      * `null` の場合は PoP を試さず、403 を [FanboxException.Forbidden] として返す。
      * [popEventListener] は PoP の手続きと再送の結果を、手続きごとに 1 回受け取る。
      * [guestEventListener] と同じく background thread から呼ばれ、投げた例外は記録だけされる。
-     * [popFallback] は [popKeyStore] によるネイティブの手続きが受け付けられなかったときに呼ぶ予備の手続き。
-     * [FanboxPopFallbackResult.SUCCEEDED] を返すと元のリクエストを 1 回再送し、
-     * [FanboxPopFallbackResult.SKIPPED] を返すとクールダウンに入れない。
      */
     // 公開 API の互換性を保ったまま、PoP の依存を既定値付きの引数で足すため。
     @Suppress("LongParameterList")
@@ -135,7 +129,6 @@ class Fanbox internal constructor(
         tokenStore: FanboxTokenStore = InMemoryFanboxTokenStore(),
         popKeyStore: FanboxPopKeyStore? = null,
         popEventListener: (FanboxPopAttempt) -> Unit = {},
-        popFallback: (suspend (FanboxPopError) -> FanboxPopFallbackResult)? = null,
     ) : this(
         dependencies = createFanboxDependencies(cookieStorage, tokenStore),
         clientFactory = DefaultFanboxHttpClientFactory,
@@ -152,7 +145,6 @@ class Fanbox internal constructor(
         ioDispatcher = ioDispatcher,
         popKeyStore = popKeyStore,
         popEventListener = popEventListener,
-        popFallback = popFallback,
     )
 
     internal constructor(
@@ -243,7 +235,6 @@ class Fanbox internal constructor(
             csrfToken = dependencies.getCsrfToken,
             refreshCsrfToken = { fetchAndStoreCsrfToken(::getMetadata, dependencies.setCsrfToken) },
             eventListener = popEventListener,
-            popFallback = popFallback,
         )
     }
 

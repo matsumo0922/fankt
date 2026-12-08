@@ -488,19 +488,14 @@ val fanbox = Fanbox(
     cookieStorage = cookieStorage,
     popKeyStore = applicationPopKeyStore,
     popEventListener = { attempt -> report(attempt) },
-    popFallback = { requiredError -> runFallback(requiredError) },
 )
 ```
 
 On such a 403, `Fanbox` calls `pop.createChallenge`, signs the challenge, and sends
 `pop.verifySignature` when the 403 asks for a signature and a stored key exists, or `pop.registerKey`
 with the stored key or a new one otherwise. A verification rejected with 400 or 403 falls back once to
-registering the same key. When the native procedure is not accepted and `popFallback` is provided,
-`Fanbox` calls `popFallback` outside the 30-second native timeout. Returning
-`FanboxPopFallbackResult.SUCCEEDED` retries the original request once, `FAILED` (or a thrown
-exception) enters the 60-second cooldown, and `SKIPPED` returns the original 403 without entering
-cooldown. When the procedure fails, or the request is refused again, the original 403 is thrown as
-`FanboxException.Forbidden`.
+registering the same key. The original request is then sent again once. When the procedure fails, or
+the request is refused again, the original 403 is thrown as `FanboxException.Forbidden`.
 
 Concurrent 403 responses share one procedure. After a failed procedure, `Fanbox` returns the 403
 without a new procedure for 60 seconds. An empty CSRF token is refreshed before the procedure starts.
