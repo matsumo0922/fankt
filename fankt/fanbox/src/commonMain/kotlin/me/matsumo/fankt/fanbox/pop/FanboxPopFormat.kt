@@ -14,13 +14,26 @@ import kotlin.io.encoding.Base64
 
 /** FANBOX の応答 `{"error": ...}` から PoP の `error` を読む。`error` が無いか JSON でない場合は `null` を返す。 */
 internal fun popErrorOf(body: String?): FanboxPopError? {
-    val code = jsonObjectOf(body)?.let { root -> (root["error"] as? JsonPrimitive)?.contentOrNull } ?: return null
+    val code = errorValueOf(body) ?: return null
 
     return when (code) {
         "pop_key_registration_required" -> FanboxPopError.KEY_REGISTRATION_REQUIRED
         "pop_signature_required" -> FanboxPopError.SIGNATURE_REQUIRED
         else -> FanboxPopError.OTHER
     }
+}
+
+/**
+ * PoP の種類でない `error` の値を、記録に載せられる形で読む。
+ *
+ * 英数字・`_`・`.`・`-` の 64 文字以内の値だけを返す。`error` が無い、PoP の種類である、それ以外の文字を含む場合は `null` を返す。
+ */
+internal fun popOtherErrorCodeOf(body: String?): String? {
+    val code = errorValueOf(body) ?: return null
+
+    if (code == "pop_key_registration_required" || code == "pop_signature_required") return null
+
+    return code.takeIf { Regex("[A-Za-z0-9_.-]{1,64}").matches(it) }
 }
 
 /** `pop.createChallenge` の応答 `{"body": {"challenge": ...}}` から challenge を読む。読めない場合は `null` を返す。 */
@@ -104,6 +117,8 @@ private fun ByteArray.toFixedSize(): ByteArray {
 private fun ByteArray.toBase64Url(): String = Base64.UrlSafe
     .withPadding(Base64.PaddingOption.ABSENT)
     .encode(this)
+
+private fun errorValueOf(body: String?): String? = jsonObjectOf(body)?.let { root -> (root["error"] as? JsonPrimitive)?.contentOrNull }
 
 private fun jsonObjectOf(body: String?): JsonObject? {
     if (body == null) return null

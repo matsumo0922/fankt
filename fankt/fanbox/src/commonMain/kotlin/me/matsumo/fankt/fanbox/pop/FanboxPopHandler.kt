@@ -272,6 +272,7 @@ internal class FanboxPopHandler(
             step = step,
             statusCode = response.status.value,
             error = popErrorOf(responseBody),
+            errorCode = popOtherErrorCodeOf(responseBody),
         )
 
         readBody(responseBody)

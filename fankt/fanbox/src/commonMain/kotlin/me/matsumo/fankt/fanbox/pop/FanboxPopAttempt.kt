@@ -40,11 +40,14 @@ data class FanboxPopAttempt(
  * @property step 送ったリクエスト。
  * @property statusCode 応答の HTTP status。応答を受け取れなかった場合は `null`。
  * @property error 応答の `error` の値。`error` が無い場合は `null`。
+ * @property errorCode [error] が [FanboxPopError.OTHER] のときの、応答の `error` の値そのもの。英数字・`_`・`.`・`-` の 64 文字以内でない値は、
+ * 任意の文字列を記録に載せないため `null` にする。
  */
 data class FanboxPopStepResult(
     val step: FanboxPopStep,
     val statusCode: Int?,
     val error: FanboxPopError?,
+    val errorCode: String? = null,
 ) {
     /** FANBOX が 2xx で応答したか。 */
     val isAccepted: Boolean get() = statusCode in 200..299
