@@ -105,7 +105,8 @@ internal class FanboxPopHandler(
         requiredError: FanboxPopError,
     ): FanboxPopAttempt {
         val fallback = popFallback ?: return nativeAttempt
-        if (nativeAttempt.isAccepted) return nativeAttempt
+        val isTransientFailure = nativeAttempt.failure == FanboxPopFailure.NETWORK || nativeAttempt.failure == FanboxPopFailure.TIMEOUT
+        if (nativeAttempt.isAccepted || isTransientFailure) return nativeAttempt
 
         // 予備の手続きは利用者の操作を待ちうるため、ネイティブのタイムアウトの外で呼ぶ。
         val fallbackResult = guarded("run the PoP fallback") {
