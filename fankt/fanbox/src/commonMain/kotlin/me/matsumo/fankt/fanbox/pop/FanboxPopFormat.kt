@@ -27,10 +27,12 @@ internal fun popErrorOf(body: String?): FanboxPopError? {
  * PoP の種類でない `error` の値を、記録に載せられる形で読む。
  *
  * FANBOX の `error` の値の形（`general_error` など）に合う、英小文字で始まり英小文字と `_` だけからなる 3〜32 文字の値だけを返す。
- * `error` が無い、PoP の種類である、この形に合わない場合は `null` を返す。
+ * `error` が無いか文字列でない、PoP の種類である、この形に合わない場合は `null` を返す。
  */
 internal fun popOtherErrorCodeOf(body: String?): String? {
-    val code = errorValueOf(body) ?: return null
+    // 真偽値や数値の `error` は FANBOX のエラーコードでないため、文字列だけを読む。
+    val primitive = jsonObjectOf(body)?.get("error") as? JsonPrimitive
+    val code = primitive?.takeIf { it.isString }?.content ?: return null
 
     if (code == "pop_key_registration_required" || code == "pop_signature_required") return null
 

@@ -330,6 +330,7 @@ class FanboxPopHandlerTest {
         assertNull(popOtherErrorCodeOf("""{"error":"user name: alice"}"""))
         assertNull(popOtherErrorCodeOf("""{"error":"user12345"}"""))
         assertNull(popOtherErrorCodeOf("""{"error":"AbCdEf_token"}"""))
+        assertNull(popOtherErrorCodeOf("""{"error":true}"""))
         assertNull(popOtherErrorCodeOf("""{"body":{}}"""))
     }
 
