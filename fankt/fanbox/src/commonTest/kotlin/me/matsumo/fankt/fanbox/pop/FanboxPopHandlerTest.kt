@@ -323,6 +323,17 @@ class FanboxPopHandlerTest {
         assertFalse(popErrorOf("""{"body":{}}""") != null)
     }
 
+    @Test
+    fun otherErrorCodeKeepsOnlyIdentifierLikeValues() {
+        assertEquals("general_error", popOtherErrorCodeOf("""{"error":"general_error"}"""))
+        assertNull(popOtherErrorCodeOf("""{"error":"pop_signature_required"}"""))
+        assertNull(popOtherErrorCodeOf("""{"error":"user name: alice"}"""))
+        assertNull(popOtherErrorCodeOf("""{"error":"user12345"}"""))
+        assertNull(popOtherErrorCodeOf("""{"error":"AbCdEf_token"}"""))
+        assertNull(popOtherErrorCodeOf("""{"error":true}"""))
+        assertNull(popOtherErrorCodeOf("""{"body":{}}"""))
+    }
+
     /**
      * post.info と pop.* に応答する FANBOX の代わり。
      *

@@ -8,6 +8,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.content.TextContent
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
@@ -268,10 +269,12 @@ internal class FanboxPopHandler(
 
         // 本文を読めなくても status で結果は判定できる
         val responseBody = guarded("read ${step.path}") { response.bodyAsText() }.getOrNull()
+        val isRejected = !response.status.isSuccess()
         val result = FanboxPopStepResult(
             step = step,
             statusCode = response.status.value,
             error = popErrorOf(responseBody),
+            errorCode = if (isRejected) popOtherErrorCodeOf(responseBody) else null,
         )
 
         readBody(responseBody)
