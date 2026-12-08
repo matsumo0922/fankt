@@ -328,6 +328,8 @@ class FanboxPopHandlerTest {
         assertEquals("general_error", popOtherErrorCodeOf("""{"error":"general_error"}"""))
         assertNull(popOtherErrorCodeOf("""{"error":"pop_signature_required"}"""))
         assertNull(popOtherErrorCodeOf("""{"error":"user name: alice"}"""))
+        assertNull(popOtherErrorCodeOf("""{"error":"user12345"}"""))
+        assertNull(popOtherErrorCodeOf("""{"error":"AbCdEf_token"}"""))
         assertNull(popOtherErrorCodeOf("""{"body":{}}"""))
     }
 

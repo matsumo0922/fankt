@@ -40,8 +40,8 @@ data class FanboxPopAttempt(
  * @property step 送ったリクエスト。
  * @property statusCode 応答の HTTP status。応答を受け取れなかった場合は `null`。
  * @property error 応答の `error` の値。`error` が無い場合は `null`。
- * @property errorCode [error] が [FanboxPopError.OTHER] のときの、応答の `error` の値そのもの。英数字・`_`・`.`・`-` の 64 文字以内でない値は、
- * 任意の文字列を記録に載せないため `null` にする。
+ * @property errorCode 2xx 以外の応答で [error] が [FanboxPopError.OTHER] のときの、応答の `error` の値そのもの。
+ * ユーザー名・ID・token のような任意の値を記録に載せないため、英小文字で始まり英小文字と `_` だけからなる 3〜32 文字の値に限り、それ以外は `null` にする。
  */
 data class FanboxPopStepResult(
     val step: FanboxPopStep,

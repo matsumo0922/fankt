@@ -26,14 +26,15 @@ internal fun popErrorOf(body: String?): FanboxPopError? {
 /**
  * PoP の種類でない `error` の値を、記録に載せられる形で読む。
  *
- * 英数字・`_`・`.`・`-` の 64 文字以内の値だけを返す。`error` が無い、PoP の種類である、それ以外の文字を含む場合は `null` を返す。
+ * FANBOX の `error` の値の形（`general_error` など）に合う、英小文字で始まり英小文字と `_` だけからなる 3〜32 文字の値だけを返す。
+ * `error` が無い、PoP の種類である、この形に合わない場合は `null` を返す。
  */
 internal fun popOtherErrorCodeOf(body: String?): String? {
     val code = errorValueOf(body) ?: return null
 
     if (code == "pop_key_registration_required" || code == "pop_signature_required") return null
 
-    return code.takeIf { Regex("[A-Za-z0-9_.-]{1,64}").matches(it) }
+    return code.takeIf { Regex("[a-z][a-z_]{2,31}").matches(it) }
 }
 
 /** `pop.createChallenge` の応答 `{"body": {"challenge": ...}}` から challenge を読む。読めない場合は `null` を返す。 */
