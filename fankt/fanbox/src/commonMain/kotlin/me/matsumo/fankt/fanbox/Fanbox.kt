@@ -41,7 +41,10 @@ import me.matsumo.fankt.fanbox.guest.FanboxGuestHost
 import me.matsumo.fankt.fanbox.guest.LoadedGuest
 import me.matsumo.fankt.fanbox.guest.ziplineGuestLoader
 import me.matsumo.fankt.fanbox.pop.FanboxPopAttempt
+import me.matsumo.fankt.fanbox.pop.FanboxPopError
+import me.matsumo.fankt.fanbox.pop.FanboxPopFailure
 import me.matsumo.fankt.fanbox.pop.FanboxPopHandler
+import me.matsumo.fankt.fanbox.pop.FanboxPopKeyState
 import me.matsumo.fankt.fanbox.pop.FanboxPopKeyStore
 import me.matsumo.fankt.fanbox.repository.FanboxCreatorRepository
 import me.matsumo.fankt.fanbox.repository.FanboxPostRepository
@@ -50,6 +53,8 @@ import me.matsumo.fankt.fanbox.repository.FanboxUserRepository
 import me.matsumo.fankt.fanbox.response.FanboxDiagnosticSink
 import me.matsumo.fankt.fanbox.transport.ktor.KtorFanboxRequestExecutor
 import okio.ByteString.Companion.toByteString
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * pixivFANBOX API へのアクセスを提供する。
@@ -183,10 +188,11 @@ class Fanbox internal constructor(
 
         try {
             val executorClient = buildOwnedExecutorClient()
+            val popHandler = buildPopHandler(executorClient)
             val requestExecutor = KtorFanboxRequestExecutor(
                 client = executorClient,
                 logLevel = logLevel,
-                popHandler = buildPopHandler(executorClient),
+                popHandler = popHandler,
             )
             val downloadClient = buildOwnedDownloadClient()
             val diagnosticSink = FanboxDiagnosticSink { message -> Napier.w { message } }
@@ -220,6 +226,7 @@ class Fanbox internal constructor(
                 downloadClient = downloadClient,
                 clients = clients,
                 guestHost = guestHost,
+                popHandler = popHandler,
             )
         } catch (failure: Throwable) {
             closeClients(clients)?.let(failure::addSuppressed)
@@ -300,6 +307,50 @@ class Fanbox internal constructor(
             fetchAndStoreCsrfToken(
                 fetchMetadata = ::getMetadata,
                 storeToken = dependencies.setCsrfToken,
+            )
+        }
+    }
+
+    /**
+     * 403 応答を待たずに Proof-of-Possession（PoP）の手続きを 1 回行う。
+     *
+     * 保存済みの鍵があれば `pop.verifySignature` を試し、400 か 403 で拒否された場合は同じ鍵で
+     * `pop.registerKey` に 1 回切り替える。鍵の読み出しが正常に終わり、かつ鍵が無かった場合のみ
+     * 新規作成して `pop.registerKey` を試す。保存済みの鍵の読み出しや署名に失敗した場合は
+     * 既存の鍵を削除・再生成せず [FanboxPopFailure.KEY_UNAVAILABLE] を返す。
+     *
+     * 今回新規に作成した鍵で送った `pop.registerKey` が確定した拒否（400 / 401 / 403）を受けた場合のみ
+     * 端末から削除し、タイムアウトや通信失敗、`pop.createChallenge` の拒否、前から保存されていた鍵は残す。
+     * 削除は [timeout] の残りの時間内で行い、期限内に終わらなければ確定した拒否を返す。その場合、拒否された鍵が端末に残ることがある。
+     *
+     * - [endpoint] は診断用のラベルであり、送信先を決めるものではない
+     * - 戻り値の [FanboxPopAttempt.requiredError] は初期値として [FanboxPopError.SIGNATURE_REQUIRED] になる
+     * - [timeout] には既存の自動手続きと同じロックの待ち時間も含まれる
+     * - `popEventListener` には通知しない
+     * - 呼び出し元のキャンセルはそのまま伝播する
+     *
+     * [popKeyStore] が設定されていない場合は [FanboxPopFailure.KEY_UNAVAILABLE] を返す。
+     */
+    suspend fun performPop(
+        endpoint: String = "login",
+        timeout: Duration = 30.seconds,
+    ): FanboxPopAttempt {
+        ensureOpen()
+
+        val popHandler = resources.popHandler ?: return FanboxPopAttempt(
+            endpoint = endpoint,
+            requiredError = FanboxPopError.SIGNATURE_REQUIRED,
+            keyState = FanboxPopKeyState.UNAVAILABLE,
+            isCsrfTokenRefreshed = false,
+            steps = emptyList(),
+            failure = FanboxPopFailure.KEY_UNAVAILABLE,
+            hasSetCookie = false,
+        )
+
+        return withContext(ioDispatcher) {
+            popHandler.performExplicit(
+                endpoint = endpoint,
+                timeout = timeout,
             )
         }
     }
@@ -602,6 +653,7 @@ private data class FanboxResources(
     val downloadClient: HttpClient,
     val clients: List<HttpClient>,
     val guestHost: FanboxGuestHost,
+    val popHandler: FanboxPopHandler?,
 )
 
 /** ダウンロードの callback が投げた例外を保持し、transport の失敗と区別する。 */

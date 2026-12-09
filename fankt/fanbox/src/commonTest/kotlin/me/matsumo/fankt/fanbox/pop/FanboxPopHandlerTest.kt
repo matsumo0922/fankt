@@ -10,14 +10,17 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -341,8 +344,10 @@ class FanboxPopHandlerTest {
      */
     private class FakePopServer(
         private val firstPostInfoError: String,
+        private val challengeStatus: HttpStatusCode = HttpStatusCode.OK,
         private val verifyStatus: HttpStatusCode = HttpStatusCode.OK,
         private val registerStatus: HttpStatusCode = HttpStatusCode.OK,
+        private val isRegisterNetworkFailure: Boolean = false,
         private val isRetryForbidden: Boolean = false,
         private val forbiddenCount: Int = 1,
         private val csrfToken: String? = "token",
@@ -357,6 +362,24 @@ class FanboxPopHandlerTest {
         var currentCsrfToken = csrfToken
         private val bothArrived = CompletableDeferred<Unit>()
         private val recordLock = Mutex()
+
+        fun handler(keyStore: FanboxPopKeyStore, attempts: MutableList<FanboxPopAttempt>): FanboxPopHandler {
+            val client = buildFanboxExecutorHttpClient(
+                cookieStorage = AcceptAllCookiesStorage(),
+                csrfTokenProvider = { currentCsrfToken },
+                engine = MockEngine { request -> handle(request) },
+            )
+
+            return FanboxPopHandler(
+                client = client,
+                keyStore = keyStore,
+                csrfToken = { currentCsrfToken },
+                refreshCsrfToken = { refreshCsrfToken(this) },
+                eventListener = { attempt -> attempts += attempt },
+                timeSource = timeSource,
+                timeout = timeout,
+            )
+        }
 
         fun executor(keyStore: FanboxPopKeyStore?, attempts: MutableList<FanboxPopAttempt>): KtorFanboxRequestExecutor {
             val client = buildFanboxExecutorHttpClient(
@@ -408,11 +431,15 @@ class FanboxPopHandlerTest {
 
                 "pop.verifySignature" -> respondJson("""{"error":"pop_key_registration_required"}""".takeIf { verifyStatus != HttpStatusCode.OK } ?: "{}", verifyStatus)
 
-                "pop.registerKey" -> respond(
-                    content = "{}",
-                    status = registerStatus,
-                    headers = headersOf(HttpHeaders.SetCookie, "pop_verified=1; Path=/"),
-                )
+                "pop.registerKey" -> {
+                    if (isRegisterNetworkFailure) error("connection lost after sending registerKey")
+
+                    respond(
+                        content = "{}",
+                        status = registerStatus,
+                        headers = headersOf(HttpHeaders.SetCookie, "pop_verified=1; Path=/"),
+                    )
+                }
 
                 else -> error("unexpected request: $path")
             }
@@ -420,6 +447,10 @@ class FanboxPopHandlerTest {
 
         private suspend fun MockRequestHandleScope.respondChallenge(): HttpResponseData {
             delay(challengeDelay)
+
+            if (challengeStatus != HttpStatusCode.OK) {
+                return respondJson("""{"error":"unauthorized"}""", challengeStatus)
+            }
 
             return respondJson("""{"body":{"challenge":"challenge-${paths.size}"}}""", HttpStatusCode.OK)
         }
@@ -458,6 +489,7 @@ class FanboxPopHandlerTest {
     private class FakeKeyStore(
         private var storedKey: FanboxPopKey? = null,
         private val isLoadBroken: Boolean = false,
+        private val deleteDelay: Duration = Duration.ZERO,
     ) : FanboxPopKeyStore {
         var createCount = 0
         var deleteCount = 0
@@ -474,6 +506,7 @@ class FanboxPopHandlerTest {
         }
 
         override suspend fun delete() {
+            if (deleteDelay > Duration.ZERO) delay(deleteDelay)
             deleteCount += 1
             storedKey = null
         }
@@ -481,15 +514,221 @@ class FanboxPopHandlerTest {
 
     private class FakeKey(
         private val isBroken: Boolean = false,
+        private val failAfterSignCount: Int = Int.MAX_VALUE,
     ) : FanboxPopKey {
+        private var signCount = 0
+
         override val publicKey = FanboxPopPublicKey(x = ByteArray(32) { 1 }, y = ByteArray(32) { 2 })
 
         override suspend fun signDer(message: ByteArray): ByteArray {
-            check(!isBroken) { "key is invalidated" }
+            val currentSign = signCount++
+            check(!isBroken && currentSign < failAfterSignCount) { "key is invalidated" }
 
             val component = ByteArray(32) { 3 }
 
             return byteArrayOf(0x30, 68, 0x02, 32) + component + byteArrayOf(0x02, 32) + component
         }
+    }
+
+    @Test
+    fun performExplicitRegistersFreshKeyAndKeepsItOnSuccess() = runBlocking {
+        val server = FakePopServer(firstPostInfoError = "pop_key_registration_required")
+        val keyStore = FakeKeyStore()
+        val handler = server.handler(keyStore, mutableListOf())
+
+        val attempt = handler.performExplicit(endpoint = "login", timeout = 10.seconds)
+
+        assertTrue(attempt.isAccepted)
+        assertEquals(FanboxPopKeyState.CREATED, attempt.keyState)
+        assertEquals(1, keyStore.createCount)
+        assertEquals(0, keyStore.deleteCount)
+    }
+
+    @Test
+    fun performExplicitDeletesFreshKeyOnDefiniteRejectionWithoutStartingCooldown() = runBlocking {
+        val server = FakePopServer(
+            firstPostInfoError = "pop_signature_required",
+            registerStatus = HttpStatusCode.Unauthorized,
+        )
+        val keyStore = FakeKeyStore()
+        val handler = server.handler(keyStore, mutableListOf())
+
+        val attempt = handler.performExplicit(endpoint = "login", timeout = 10.seconds)
+
+        assertFalse(attempt.isAccepted)
+        assertEquals(1, keyStore.createCount)
+        assertEquals(1, keyStore.deleteCount)
+        assertNull(keyStore.load())
+
+        val nextResolution = handler.resolve(
+            endpoint = "post.info",
+            requiredError = FanboxPopError.KEY_REGISTRATION_REQUIRED,
+            observedGeneration = handler.generation,
+        )
+        assertTrue(nextResolution is FanboxPopResolution.Performed)
+    }
+
+    @Test
+    fun performExplicitKeepsFreshKeyOnTimeout() = runBlocking {
+        val server = FakePopServer(
+            firstPostInfoError = "pop_key_registration_required",
+            challengeDelay = 500.milliseconds,
+        )
+        val keyStore = FakeKeyStore()
+        val handler = server.handler(keyStore, mutableListOf())
+
+        val attempt = handler.performExplicit(endpoint = "login", timeout = 50.milliseconds)
+
+        assertEquals(FanboxPopFailure.TIMEOUT, attempt.failure)
+        assertEquals(1, keyStore.createCount)
+        assertEquals(0, keyStore.deleteCount)
+    }
+
+    @Test
+    fun performExplicitRethrowsCancellation() = runBlocking {
+        val server = FakePopServer(
+            firstPostInfoError = "pop_key_registration_required",
+            challengeDelay = 5.seconds,
+        )
+        val keyStore = FakeKeyStore()
+        val handler = server.handler(keyStore, mutableListOf())
+        var caughtCancellation = false
+
+        val job = launch {
+            try {
+                handler.performExplicit(endpoint = "login", timeout = 10.seconds)
+            } catch (cancelled: CancellationException) {
+                caughtCancellation = true
+                throw cancelled
+            }
+        }
+        delay(50.milliseconds)
+        job.cancel()
+        job.join()
+
+        assertTrue(caughtCancellation)
+        assertTrue(job.isCancelled)
+    }
+
+    @Test
+    fun performExplicitFailureDoesNotAdvanceGenerationForConcurrentResolve() = runBlocking {
+        val server = FakePopServer(
+            firstPostInfoError = "pop_signature_required",
+            registerStatus = HttpStatusCode.Unauthorized,
+        )
+        val keyStore = FakeKeyStore()
+        val handler = server.handler(keyStore, mutableListOf())
+        val observedGeneration = handler.generation
+
+        val attempt = handler.performExplicit(endpoint = "login", timeout = 10.seconds)
+
+        assertFalse(attempt.isAccepted)
+        assertEquals(observedGeneration, handler.generation)
+
+        val resolution = handler.resolve(
+            endpoint = "post.info",
+            requiredError = FanboxPopError.KEY_REGISTRATION_REQUIRED,
+            observedGeneration = observedGeneration,
+        )
+        assertTrue(resolution is FanboxPopResolution.Performed)
+    }
+
+    @Test
+    fun performExplicitDoesNotDeleteOrRecreateKeyOnLoadFailure() = runBlocking {
+        val server = FakePopServer(firstPostInfoError = "pop_signature_required")
+        val keyStore = FakeKeyStore(isLoadBroken = true)
+        val handler = server.handler(keyStore, mutableListOf())
+
+        val attempt = handler.performExplicit(endpoint = "login", timeout = 10.seconds)
+
+        assertEquals(FanboxPopFailure.KEY_UNAVAILABLE, attempt.failure)
+        assertEquals(FanboxPopKeyState.UNAVAILABLE, attempt.keyState)
+        assertEquals(0, keyStore.createCount)
+        assertEquals(0, keyStore.deleteCount)
+    }
+
+    @Test
+    fun performExplicitDoesNotDeleteOrRecreateKeyOnSignFailure() = runBlocking {
+        val verifyServer = FakePopServer(firstPostInfoError = "pop_signature_required")
+        val verifyKeyStore = FakeKeyStore(storedKey = FakeKey(isBroken = true))
+        val verifyAttempt = verifyServer.handler(verifyKeyStore, mutableListOf()).performExplicit(
+            endpoint = "login",
+            timeout = 10.seconds,
+        )
+
+        assertEquals(FanboxPopFailure.KEY_UNAVAILABLE, verifyAttempt.failure)
+        assertEquals(0, verifyKeyStore.createCount)
+        assertEquals(0, verifyKeyStore.deleteCount)
+
+        val registerServer = FakePopServer(
+            firstPostInfoError = "pop_signature_required",
+            verifyStatus = HttpStatusCode.Forbidden,
+        )
+        val registerKeyStore = FakeKeyStore(storedKey = FakeKey(failAfterSignCount = 1))
+        val registerAttempt = registerServer.handler(registerKeyStore, mutableListOf()).performExplicit(
+            endpoint = "login",
+            timeout = 10.seconds,
+        )
+
+        assertEquals(FanboxPopFailure.KEY_UNAVAILABLE, registerAttempt.failure)
+        assertEquals(0, registerKeyStore.createCount)
+        assertEquals(0, registerKeyStore.deleteCount)
+    }
+
+    @Test
+    fun performExplicitDoesNotDeleteFreshKeyWhenChallengeIsRejected() = runBlocking {
+        val server = FakePopServer(
+            firstPostInfoError = "pop_signature_required",
+            challengeStatus = HttpStatusCode.Unauthorized,
+        )
+        val keyStore = FakeKeyStore()
+        val handler = server.handler(keyStore, mutableListOf())
+
+        val attempt = handler.performExplicit(endpoint = "login", timeout = 10.seconds)
+
+        assertFalse(attempt.isAccepted)
+        assertEquals(listOf("pop.createChallenge"), server.paths)
+        assertEquals(1, keyStore.createCount)
+        assertEquals(0, keyStore.deleteCount)
+    }
+
+    @Test
+    fun performExplicitKeepsFreshKeyWhenRegisterResponseIsLost() = runBlocking {
+        val server = FakePopServer(
+            firstPostInfoError = "pop_signature_required",
+            isRegisterNetworkFailure = true,
+        )
+        val keyStore = FakeKeyStore()
+        val handler = server.handler(keyStore, mutableListOf())
+
+        val attempt = handler.performExplicit(endpoint = "login", timeout = 10.seconds)
+
+        assertEquals(FanboxPopFailure.NETWORK, attempt.failure)
+        assertEquals(1, keyStore.createCount)
+        assertEquals(0, keyStore.deleteCount)
+    }
+
+    @Test
+    fun performExplicitReturnsConfirmedRejectionAndReleasesLockWhenDeleteExceedsTimeout() = runBlocking {
+        val server = FakePopServer(
+            firstPostInfoError = "pop_signature_required",
+            registerStatus = HttpStatusCode.Unauthorized,
+        )
+        val keyStore = FakeKeyStore(deleteDelay = 10.seconds)
+        val handler = server.handler(keyStore, mutableListOf())
+
+        val attempt = handler.performExplicit(endpoint = "login", timeout = 200.milliseconds)
+        val nextResolution = withTimeout(1.seconds) {
+            handler.resolve(
+                endpoint = "post.info",
+                requiredError = FanboxPopError.SIGNATURE_REQUIRED,
+                observedGeneration = handler.generation,
+            )
+        }
+
+        assertNull(attempt.failure)
+        assertEquals(401, attempt.steps.last().statusCode)
+        assertEquals(0, keyStore.deleteCount)
+        assertTrue(nextResolution is FanboxPopResolution.Performed)
     }
 }

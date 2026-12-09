@@ -1,7 +1,7 @@
 [versions]
 # Application
-versionName = "0.2.8"
-versionCode = "31"
+versionName = "0.2.9"
+versionCode = "32"
 
 # SDK
 minSdk = "26"
