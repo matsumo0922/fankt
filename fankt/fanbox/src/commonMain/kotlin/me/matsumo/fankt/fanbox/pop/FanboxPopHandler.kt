@@ -97,6 +97,35 @@ internal class FanboxPopHandler(
         FanboxPopResolution.Performed(attempt)
     }
 
+    /**
+     * 403 応答を待たずに PoP の手続きを 1 回行う。
+     *
+     * 保存済みの鍵があれば `pop.verifySignature` を試し、400 か 403 で拒否された場合は同じ鍵で
+     * `pop.registerKey` に 1 回切り替える。鍵が無ければ新規作成して `pop.registerKey` を試す。
+     * 今回新規に作成した鍵が確定した拒否（400 / 401 / 403）を受けた場合のみ端末から削除し、
+     * タイムアウトや通信失敗など結果が不明な場合や前から保存されていた鍵は残す。
+     * 失敗しても、通常の 403 自動手続きに対するクールダウンは課さない。
+     */
+    suspend fun performExplicit(
+        endpoint: String,
+        timeout: Duration = this.timeout,
+    ): FanboxPopAttempt = mutex.withLock {
+        val recorder = PopAttemptRecorder(endpoint, FanboxPopError.SIGNATURE_REQUIRED)
+        val attempt = withContext(PopProcedureElement()) {
+            withTimeoutOrNull(timeout) {
+                perform(
+                    recorder = recorder,
+                    deleteFreshKeyOnRejection = true,
+                )
+            }
+        } ?: recorder.finish(FanboxPopFailure.TIMEOUT)
+
+        generation += 1
+        isLastAccepted = attempt.isAccepted
+
+        attempt
+    }
+
     /** 手続きと、その後に再送した元のリクエストの結果を通知する。listener の例外は記録だけして呼び出し元へ伝えない。 */
     fun report(attempt: FanboxPopAttempt) {
         try {
@@ -111,7 +140,10 @@ internal class FanboxPopHandler(
         }
     }
 
-    private suspend fun perform(recorder: PopAttemptRecorder): FanboxPopAttempt {
+    private suspend fun perform(
+        recorder: PopAttemptRecorder,
+        deleteFreshKeyOnRejection: Boolean = false,
+    ): FanboxPopAttempt {
         if (!ensureCsrfToken(recorder)) return recorder.finish(FanboxPopFailure.CSRF_UNAVAILABLE)
 
         val loaded = guarded("load the key") { keyStore.load() }
@@ -129,6 +161,7 @@ internal class FanboxPopHandler(
                 recorder = recorder,
                 key = key,
                 isFreshKey = storedKey == null,
+                deleteFreshKeyOnRejection = deleteFreshKeyOnRejection,
             )
         }
 
@@ -148,10 +181,11 @@ internal class FanboxPopHandler(
                     recorder = recorder,
                     key = storedKey,
                     isFreshKey = false,
+                    deleteFreshKeyOnRejection = deleteFreshKeyOnRejection,
                 )
             }
 
-            StepOutcome.KeyFailed -> registerWithRecreatedKey(recorder)
+            StepOutcome.KeyFailed -> registerWithRecreatedKey(recorder, deleteFreshKeyOnRejection)
 
             is StepOutcome.Failed -> recorder.finish(outcome.failure)
         }
@@ -161,6 +195,7 @@ internal class FanboxPopHandler(
         recorder: PopAttemptRecorder,
         key: FanboxPopKey,
         isFreshKey: Boolean,
+        deleteFreshKeyOnRejection: Boolean = false,
     ): FanboxPopAttempt {
         val outcome = submit(
             recorder = recorder,
@@ -169,16 +204,38 @@ internal class FanboxPopHandler(
         )
 
         return when (outcome) {
-            StepOutcome.Accepted, is StepOutcome.Rejected -> recorder.finish()
-            StepOutcome.KeyFailed -> if (isFreshKey) recorder.finish(FanboxPopFailure.KEY_UNAVAILABLE) else registerWithRecreatedKey(recorder)
+            StepOutcome.Accepted -> recorder.finish()
+
+            is StepOutcome.Rejected -> {
+                val shouldDeleteRejectedKey = deleteFreshKeyOnRejection && isFreshKey
+                if (shouldDeleteRejectedKey && outcome.isDefiniteRejection) {
+                    guarded("delete the rejected key") { keyStore.delete() }
+                }
+                recorder.finish()
+            }
+
+            StepOutcome.KeyFailed -> if (isFreshKey) {
+                recorder.finish(FanboxPopFailure.KEY_UNAVAILABLE)
+            } else {
+                registerWithRecreatedKey(recorder, deleteFreshKeyOnRejection)
+            }
+
             is StepOutcome.Failed -> recorder.finish(outcome.failure)
         }
     }
 
-    private suspend fun registerWithRecreatedKey(recorder: PopAttemptRecorder): FanboxPopAttempt {
+    private suspend fun registerWithRecreatedKey(
+        recorder: PopAttemptRecorder,
+        deleteFreshKeyOnRejection: Boolean = false,
+    ): FanboxPopAttempt {
         val key = createKey(recorder, FanboxPopKeyState.RECREATED) ?: return recorder.finish(FanboxPopFailure.KEY_UNAVAILABLE)
 
-        return register(recorder, key, isFreshKey = true)
+        return register(
+            recorder = recorder,
+            key = key,
+            isFreshKey = true,
+            deleteFreshKeyOnRejection = deleteFreshKeyOnRejection,
+        )
     }
 
     private suspend fun ensureCsrfToken(recorder: PopAttemptRecorder): Boolean {
@@ -225,7 +282,11 @@ internal class FanboxPopHandler(
 
         return when {
             result.isAccepted -> StepOutcome.Accepted
-            else -> StepOutcome.Rejected(allowsRegistration = result.statusCode == 400 || result.statusCode == 403)
+
+            else -> StepOutcome.Rejected(
+                statusCode = result.statusCode,
+                allowsRegistration = result.statusCode == 400 || result.statusCode == 403,
+            )
         }
     }
 
@@ -239,7 +300,14 @@ internal class FanboxPopHandler(
             readBody = { responseBody -> challenge = popChallengeOf(responseBody) },
         ) ?: return ChallengeOutcome.Failed(StepOutcome.Failed(FanboxPopFailure.NETWORK))
 
-        if (!result.isAccepted) return ChallengeOutcome.Failed(StepOutcome.Rejected(allowsRegistration = false))
+        if (!result.isAccepted) {
+            return ChallengeOutcome.Failed(
+                StepOutcome.Rejected(
+                    statusCode = result.statusCode,
+                    allowsRegistration = false,
+                ),
+            )
+        }
 
         return challenge?.let(ChallengeOutcome::Created) ?: ChallengeOutcome.Failed(StepOutcome.Failed(FanboxPopFailure.CHALLENGE_MISSING))
     }
@@ -306,7 +374,13 @@ internal class FanboxPopHandler(
         data object Accepted : StepOutcome
 
         /** FANBOX が拒否した。[allowsRegistration] は鍵の登録に切り替えてよい拒否か。 */
-        data class Rejected(val allowsRegistration: Boolean) : StepOutcome
+        data class Rejected(
+            val statusCode: Int?,
+            val allowsRegistration: Boolean,
+        ) : StepOutcome {
+            val isDefiniteRejection: Boolean
+                get() = statusCode in setOf(400, 401, 403)
+        }
 
         /** 鍵で署名できなかった。 */
         data object KeyFailed : StepOutcome

@@ -509,6 +509,11 @@ and a key that cannot be loaded or used for signing is deleted and created again
 request sent again. It holds only enum values and HTTP statuses, never the challenge, signature, key,
 Cookie, or CSRF token. Without `popKeyStore`, `Fanbox` does not try PoP and returns the 403.
 
+Call `fanbox.performPop(endpoint = "login", timeout = 10.seconds)` to run the same procedure
+explicitly without waiting for a 403 response. It shares the handler mutex, does not start the
+60-second cooldown on failure, and deletes a newly created key only when `pop.registerKey` receives
+a definite rejection (400, 401, or 403).
+
 #### Media downloads
 
 Pass the complete media URL returned by FANBOX to `Fanbox.download()` instead of reconstructing a
