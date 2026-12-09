@@ -517,6 +517,8 @@ change which PoP endpoints are called, and the returned `FanboxPopAttempt.requir
 modify automatic-recovery state or start the 60-second cooldown on failure. A stored key is never
 deleted or recreated when loading or signing fails (`KEY_UNAVAILABLE` is returned instead); a newly
 created key is deleted only when `pop.registerKey` receives a definite rejection (400, 401, or 403).
+The deletion runs within the remaining `timeout`; if it does not finish in time, the call still returns
+the definite rejection and releases the mutex, and the rejected key may remain on the device.
 
 #### Media downloads
 

@@ -321,6 +321,7 @@ class Fanbox internal constructor(
      *
      * 今回新規に作成した鍵で送った `pop.registerKey` が確定した拒否（400 / 401 / 403）を受けた場合のみ
      * 端末から削除し、タイムアウトや通信失敗、`pop.createChallenge` の拒否、前から保存されていた鍵は残す。
+     * 削除は [timeout] の残りの時間内で行い、期限内に終わらなければ確定した拒否を返す。その場合、拒否された鍵が端末に残ることがある。
      *
      * - [endpoint] は診断用のラベルであり、送信先を決めるものではない
      * - 戻り値の [FanboxPopAttempt.requiredError] は初期値として [FanboxPopError.SIGNATURE_REQUIRED] になる

@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -708,18 +709,26 @@ class FanboxPopHandlerTest {
     }
 
     @Test
-    fun performExplicitKeepsConfirmedRejectionEvenIfDeleteExceedsTimeout() = runBlocking {
+    fun performExplicitReturnsConfirmedRejectionAndReleasesLockWhenDeleteExceedsTimeout() = runBlocking {
         val server = FakePopServer(
             firstPostInfoError = "pop_signature_required",
             registerStatus = HttpStatusCode.Unauthorized,
         )
-        val keyStore = FakeKeyStore(deleteDelay = 200.milliseconds)
+        val keyStore = FakeKeyStore(deleteDelay = 10.seconds)
         val handler = server.handler(keyStore, mutableListOf())
 
-        val attempt = handler.performExplicit(endpoint = "login", timeout = 50.milliseconds)
+        val attempt = handler.performExplicit(endpoint = "login", timeout = 200.milliseconds)
+        val nextResolution = withTimeout(1.seconds) {
+            handler.resolve(
+                endpoint = "post.info",
+                requiredError = FanboxPopError.SIGNATURE_REQUIRED,
+                observedGeneration = handler.generation,
+            )
+        }
 
         assertNull(attempt.failure)
         assertEquals(401, attempt.steps.last().statusCode)
-        assertEquals(1, keyStore.deleteCount)
+        assertEquals(0, keyStore.deleteCount)
+        assertTrue(nextResolution is FanboxPopResolution.Performed)
     }
 }

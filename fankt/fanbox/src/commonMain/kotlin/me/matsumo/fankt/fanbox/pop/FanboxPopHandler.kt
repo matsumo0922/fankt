@@ -10,7 +10,6 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.content.TextContent
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -108,6 +107,8 @@ internal class FanboxPopHandler(
      *
      * 今回新規に作成した鍵で送った `pop.registerKey` が確定した拒否（400 / 401 / 403）を受けた場合のみ
      * 端末から削除し、タイムアウトや通信失敗、`pop.createChallenge` の拒否、前から保存されていた鍵は残す。
+     * 削除は [timeout] の残りの時間内で行い、期限内に終わらなければ確定した拒否を返して [Mutex] を解放する。
+     * その場合、拒否された鍵が端末に残ることがある。
      *
      * [endpoint] は結果の記録に使う診断用のラベルであり、送信先を決めるものではない。
      * 戻り値の [FanboxPopAttempt.requiredError] は初期値として [FanboxPopError.SIGNATURE_REQUIRED] になる。
@@ -138,10 +139,10 @@ internal class FanboxPopHandler(
                         isLastAccepted = true
                     }
 
+                    // 確定した拒否は confirmedAttempt に記録済みなので、削除が期限内に終わらなくても拒否を返せる。
+                    // 削除を NonCancellable にすると、削除が長引いたときに共有の Mutex を握り続け、通常の 403 自動処理まで待たせる。
                     if (shouldDeleteFreshKey) {
-                        withContext(NonCancellable) {
-                            guarded("delete the rejected key") { keyStore.delete() }
-                        }
+                        guarded("delete the rejected key") { keyStore.delete() }
                     }
 
                     result
