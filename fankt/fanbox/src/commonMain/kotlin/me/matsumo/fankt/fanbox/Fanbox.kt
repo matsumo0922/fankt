@@ -315,9 +315,18 @@ class Fanbox internal constructor(
      * 403 応答を待たずに Proof-of-Possession（PoP）の手続きを 1 回行う。
      *
      * 保存済みの鍵があれば `pop.verifySignature` を試し、400 か 403 で拒否された場合は同じ鍵で
-     * `pop.registerKey` に 1 回切り替える。鍵が無ければ新規作成して `pop.registerKey` を試す。
-     * 今回新規に作成した鍵が確定した拒否（400 / 401 / 403）を受けた場合のみ端末から削除し、
-     * タイムアウトや通信失敗など結果が不明な場合や前から保存されていた鍵は残す。
+     * `pop.registerKey` に 1 回切り替える。鍵の読み出しが正常に終わり、かつ鍵が無かった場合のみ
+     * 新規作成して `pop.registerKey` を試す。保存済みの鍵の読み出しや署名に失敗した場合は
+     * 既存の鍵を削除・再生成せず [FanboxPopFailure.KEY_UNAVAILABLE] を返す。
+     *
+     * 今回新規に作成した鍵で送った `pop.registerKey` が確定した拒否（400 / 401 / 403）を受けた場合のみ
+     * 端末から削除し、タイムアウトや通信失敗、`pop.createChallenge` の拒否、前から保存されていた鍵は残す。
+     *
+     * - [endpoint] は診断用のラベルであり、送信先を決めるものではない
+     * - 戻り値の [FanboxPopAttempt.requiredError] は初期値として [FanboxPopError.SIGNATURE_REQUIRED] になる
+     * - [timeout] には既存の自動手続きと同じロックの待ち時間も含まれる
+     * - `popEventListener` には通知しない
+     * - 呼び出し元のキャンセルはそのまま伝播する
      *
      * [popKeyStore] が設定されていない場合は [FanboxPopFailure.KEY_UNAVAILABLE] を返す。
      */
